@@ -16,6 +16,11 @@ Deploy and optimise an open-source LLM using batching, quantisation and efficien
 - Optimization Techniques to evaluate - Prefix Caching, Paged Attention, Continuous Batching, Chunked Prefill, Speculative Decoding
 - Compare performance on different application workloads (Basic chatbot vs batched structured data extraction) and what settings work best for which.
 
+## Stretch Goals
+
+- **Open-loop benchmarks:** Send requests on a fixed schedule (for example, four requests every five seconds) regardless of whether earlier requests have finished. Vary the arrival rate and measure queueing, tail latency, and completed requests per second. Compare with the current closed-loop benchmark, which sends a new request only when a client slot frees up.
+- **Getting more detailed GPU stats using Nsight Systems:** Capture a timeline of CUDA kernels and memory transfers to see where GPU time goes during prefill and decode, beyond the current `nvidia-smi` samples.
+
 ## Sample vLLM container start command ( To be run in WSL ) 
 
 ```

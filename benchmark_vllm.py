@@ -23,6 +23,7 @@ from urllib.request import Request, urlopen
 class Result:
     latency: float
     ttft: float | None  # Time to the first nonempty text delta.
+    tpot: float | None  # Estimate from the first and last nonempty text deltas.
     prompt_tokens: int
     output_tokens: int
     finish_reason: str | None
@@ -46,7 +47,7 @@ def chat(base, model, prompt, max_tokens, timeout, salt):
         headers={"Content-Type": "application/json", "Accept": "text/event-stream"},
     )
     start = time.perf_counter()
-    ttft = usage = finish = None
+    first_text_at = last_text_at = usage = finish = None
     done = False
     try:
         with urlopen(request, timeout=timeout) as response:
@@ -63,8 +64,12 @@ def chat(base, model, prompt, max_tokens, timeout, salt):
                 if chunk.get("usage"):
                     usage = chunk["usage"]
                 for choice in chunk.get("choices", []):
-                    if ttft is None and choice.get("delta", {}).get("content"):
-                        ttft = time.perf_counter() - start
+                    if choice.get("delta", {}).get("content"):
+                        text_at = time.perf_counter()
+                        if first_text_at is None:
+                            first_text_at = text_at
+                        else:
+                            last_text_at = text_at
                     if choice.get("finish_reason") is not None:
                         finish = choice["finish_reason"]
     except HTTPError as exc:
@@ -73,8 +78,13 @@ def chat(base, model, prompt, max_tokens, timeout, salt):
         raise RuntimeError(f"HTTP {exc.code}: {detail}") from exc
     if not done or usage is None:
         raise RuntimeError("Stream ended without [DONE] or token usage.")
-    return Result(time.perf_counter() - start, ttft, usage["prompt_tokens"],
-                  usage["completion_tokens"], finish)
+    latency = time.perf_counter() - start
+    ttft = first_text_at - start if first_text_at is not None else None
+    output_tokens = usage["completion_tokens"]
+    tpot = None
+    if first_text_at is not None and last_text_at is not None and output_tokens > 1:
+        tpot = (last_text_at - first_text_at) / (output_tokens - 1)
+    return Result(latency, ttft, tpot, usage["prompt_tokens"], output_tokens, finish)
 
 
 TIMINGS = {
@@ -200,23 +210,27 @@ def sample_gpu(executable, gpu, stop, samples, period):
         stop.wait(period)
 
 
-def distribution(label, values, unit):
+def distribution(label, values, unit, *, include_p99=False):
     if not values:
         print(f"{label}: unavailable")
         return
     ordered = sorted(values)
-    p95 = ordered[math.ceil(0.95 * len(ordered)) - 1]
+    n = len(ordered)
+    p95 = ordered[math.ceil(0.95 * n) - 1]
+    tail = f", p99 {ordered[math.ceil(0.99 * n) - 1]:.1f}" if include_p99 else ""
     print(f"{label}: mean {statistics.mean(ordered):.1f}, p50 {statistics.median(ordered):.1f}, "
-          f"p95 {p95:.1f}, max {ordered[-1]:.1f} {unit} (n={len(ordered)})")
+          f"p95 {p95:.1f}{tail}, max {ordered[-1]:.1f} {unit} (n={n})")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--model", default="Qwen/Qwen3-0.6B")
+    parser.add_argument("--model", default="Qwen/Qwen3-4B-AWQ")
     parser.add_argument("--port", type=int, default=8000, help="port on 127.0.0.1")
     parser.add_argument("--requests", type=int, default=100)
     parser.add_argument("--concurrency", type=int, default=30)
     parser.add_argument("--max-tokens", type=int, default=128)
+    parser.add_argument("--goodput-target-ms", type=float,
+                        help="report goodput for this client end-to-end latency target (ms)")
     parser.add_argument("--timeout", type=float, default=120, help="socket timeout in seconds")
     parser.add_argument("--seed", type=int, default=42, help="sets prompt selection and submission order")
     parser.add_argument("--prompts", type=Path, default=Path(__file__).with_name("benchmark_prompts.txt"))
@@ -225,6 +239,9 @@ def main():
     args = parser.parse_args()
     if min(args.requests, args.concurrency, args.max_tokens, args.timeout) <= 0:
         parser.error("requests, concurrency, max-tokens, and timeout must be positive")
+    if args.goodput_target_ms is not None and (
+            not math.isfinite(args.goodput_target_ms) or args.goodput_target_ms <= 0):
+        parser.error("--goodput-target-ms must be finite and positive")
     try:
         prompts = [line.strip() for line in args.prompts.read_text(encoding="utf-8").splitlines()
                    if line.strip()]
@@ -289,9 +306,17 @@ def main():
     print(f"\nCompleted {len(results)}/{args.requests}; failed {len(errors)}; wall time {elapsed:.2f} s")
     print(f"Throughput: {len(results) / elapsed:.2f} successful req/s; "
           f"{output_tokens / elapsed:.1f} output tokens/s (aggregate)")
+    if args.goodput_target_ms is not None:
+        met_target = sum(r.latency * 1000 <= args.goodput_target_ms for r in results)
+        print(f"Goodput: {met_target / elapsed:.2f} req/s "
+              f"({met_target}/{args.requests} requests met client end-to-end latency "
+              f"<= {args.goodput_target_ms:g} ms)")
     print(f"Tokens: {input_tokens} prompt + {output_tokens} output; {capped} responses hit max-tokens")
-    distribution("End-to-end latency", [r.latency * 1000 for r in results], "ms")
-    distribution("Time to first text (TTFT)", [r.ttft * 1000 for r in results if r.ttft is not None], "ms")
+    distribution("End-to-end latency", [r.latency * 1000 for r in results], "ms", include_p99=True)
+    distribution("Time to first text (TTFT)", [r.ttft * 1000 for r in results if r.ttft is not None],
+                 "ms", include_p99=True)
+    distribution("Client TPOT estimate", [r.tpot * 1000 for r in results if r.tpot is not None],
+                 "ms/token", include_p99=True)
     report_server(before, after, server_samples, elapsed, len(results))
     print(f"\nGPU {args.gpu}: {len(samples)} device-wide samples")
     for label, unit, column in (
