@@ -1,0 +1,8 @@
+Write the postmortem for the delayed overnight inventory report. All timestamps are UTC on the same day. Use only this incident record.
+
+- Job schedule: the inventory import began at 03:00. This run received 1.21 million records versus about 420,000 in a recent ordinary run. Its job configuration and worker count were unchanged. The team has a 03:45 target for a fresh dashboard export.
+- Progress logs: at 03:29 the importer started logging retries for several large batches. The logs identify retry count but do not retain whether those batches first failed because of processing time, network delay, or another dependency.
+- Status board: at 03:45 the dashboard still showed the previous export. An operator noticed the stale timestamp at 03:52 during a routine check; no freshness alert fired. Inventory reads from the underlying transactional service did not show an error-rate increase in the monitored interval.
+- Operator notes: at 04:02 the operator lowered the importer's records-per-batch setting and resumed remaining work at 04:05. Completion progress rose more steadily after the change. No worker count change or rollback was made.
+- Validation log: the new export was published at 04:37. An automated comparison of 20 sampled inventory items passed at 04:42. There was no full reconciliation on that day. The record does not establish whether there were duplicates, omitted rows, or downstream business decisions using the stale dashboard.
+- Follow-up context: rate charts show completed batches, but the total records reviewed per minute is not plotted by the existing dashboard. No contemporaneous comparable run used the same input snapshot with the old and new batch settings. Severity and customer impact were not recorded.

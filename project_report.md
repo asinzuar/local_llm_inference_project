@@ -22,7 +22,7 @@ The reference is the **November 29, 2026 one-active-sequence run** recorded in t
 | Context limit | `--max-model-len 2048` (prompt and generated tokens combined) |
 | Scheduler limits | `--max-num-seqs 1 --max-num-batched-tokens 256` (one active sequence; up to 256 tokens per scheduling step) |
 | GPU memory budget | `--gpu-memory-utilization 1.0`; final KV-cache allocation was 2.53 GiB, with 18,432 token slots across its blocks |
-| Client workload | 100 unique prompts from [benchmark_prompts.txt](benchmark_prompts.txt), shuffled with seed `42`; up to four requests in flight |
+| Client workload | 100 unique prompts from [benchmark_prompts.txt](benchmark_workloads/short_chats/benchmark_prompts.txt), shuffled with seed `42`; up to four requests in flight |
 | Generation settings | Streamed chat replies, thinking disabled, temperature `0`, up to 128 output tokens per request |
 | Prefix reuse | Each request used a unique `cache_salt` so it could not reuse another request's prompt cache; normal KV caching within each request still operated |
 

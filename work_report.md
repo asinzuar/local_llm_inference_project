@@ -40,7 +40,7 @@ Start with an interactive chatbot workload, where users notice the wait for the 
 1. **Shortlist by task and memory budget.** I started with Qwen3 8B as a general-purpose chat model and kept Qwen3 4B as a smaller option. An 8-billion-parameter model at 16 bits per weight needs about 16 GB for weights alone, so I focused on checkpoints (saved model weights) quantised to roughly 4 bits. Llama 3.1 8B Instruct and Gemma 3 4B were discussed but not tested. [Journal §§2–3](local_llm_journal.md#2-ollama-qwen3-8b-at-4k-and-8k)
 2. **Check what fits and verify the serving setup.** I first confirmed that quantised Qwen3 8B could answer a prompt in Ollama with the model fully on the GPU. I then used Qwen3 0.6B as a quick functional test for vLLM: it served a chat request after I reduced the context limit. The Ollama result did not establish that the 8B model would fit in vLLM, and the 0.6B test verified the setup rather than model quality. [Ollama test, journal §2](local_llm_journal.md#2-ollama-qwen3-8b-at-4k-and-8k); [vLLM functional test, journal §4](local_llm_journal.md#4-first-docker-vllm-test-qwen3-06b)
 3. **Check that the model can serve, not just load.** The Qwen3 8B AWQ checkpoint loaded in vLLM but could not allocate any KV cache in either tested configuration. Switching to Qwen3 4B AWQ with the same settings as the 8B retry let vLLM start at a 2,048-token context limit, allocate 2.53 GiB for the KV cache, and answer a test request. [8B startup attempts, journal §6](local_llm_journal.md#6-qwen3-8b-awq-startup-in-vllm); [4B startup, journal §7](local_llm_journal.md#7-qwen3-4b-awq-successful-startup)
-4. **Review sample answers.** I tested Qwen3 4B AWQ on the running batch-1 container with three prompts: a plain-English explanation, a Python coding task, and a support-ticket extraction task that requested JSON. I found all three answers satisfactory. Each finished naturally within the 1,024-output-token cap. The [prompt samples](batch1_prompt_samples.md) record the exact prompts and answers.
+4. **Review sample answers.** I tested Qwen3 4B AWQ on the running batch-1 container with three prompts: a plain-English explanation, a Python coding task, and a support-ticket extraction task that requested JSON. I found all three answers satisfactory. Each finished naturally within the 1,024-output-token cap. The [prompt samples](benchmark_results/short_chats/model_selection/batch1_prompt_samples.md) record the exact prompts and answers.
 
 **Final choice:** Use [`Qwen/Qwen3-4B-AWQ`](https://huggingface.co/Qwen/Qwen3-4B-AWQ) for the serving experiments. AWQ is a weight quantisation method; here it stores most weights at 4-bit precision. This checkpoint left room for the cache and completed all 100 requests in the [November 29 reference run](local_llm_journal.md#8-conclusion-baseline-for-progressive-optimization). The sample answers supported the choice, but this was not a comparison of answer quality across models or a broader validation of extraction accuracy.
 
@@ -52,7 +52,7 @@ Start with an interactive chatbot workload, where users notice the wait for the 
 
 **Decision:** Start with real-time, interactive chat. It keeps the first benchmark simple: send independent prompts, stream the replies, and see how long users wait when several requests are in flight. A batch extraction workload can be added later with its own baseline and correctness checks.
 
-**How I simulate users:** My custom Python script, [`benchmark_vllm.py`](benchmark_vllm.py), draws from [`benchmark_prompts.txt`](benchmark_prompts.txt) in a reproducibly shuffled order. It keeps up to a configurable number of requests in flight, starting another as a slot opens until the prompts are exhausted. It records the wait for the first nonempty streamed text and the time to finish each reply. This simulates concurrent single-turn requests, not multi-turn conversations or users pausing between messages.
+**How I simulate users:** My custom Python script, [`benchmark_vllm.py`](benchmark_vllm.py), draws from [`benchmark_prompts.txt`](benchmark_workloads/short_chats/benchmark_prompts.txt) in a reproducibly shuffled order. It keeps up to a configurable number of requests in flight, starting another as a slot opens until the prompts are exhausted. It records the wait for the first nonempty streamed text and the time to finish each reply. This simulates concurrent single-turn requests, not multi-turn conversations or users pausing between messages.
 
 **Starting workload:** Reuse the [November 29 reference workload](local_llm_journal.md#8-conclusion-baseline-for-progressive-optimization): 100 prompts shuffled with seed `42`, up to four client requests in flight, and a cap of 128 output tokens per reply. Keep client concurrency separate from the server's limit of one active request in that reference: the other requests can queue. The short prompts and capped replies make this a controlled test, not a measure of typical chat latency.
 
@@ -108,7 +108,7 @@ uv run benchmark_vllm.py --model Qwen/Qwen3-4B-AWQ --requests 2 --concurrency 1 
 **Control and hypothesis:** Keep the RTX 4060 laptop, `Qwen/Qwen3-4B-AWQ`, vLLM `0.34.0`, and the existing one-active-sequence container unchanged. With four client requests in flight but only one active server slot, I expect a queue to account for most of the wait before the first text appears. There is no optimisation change in this test; it measures the control and its run-to-run variation.
 
 - **Server:** `vllm-qwen3-4b-batch1` under Docker Desktop/WSL2, with `--model Qwen/Qwen3-4B-AWQ --dtype float16 --max-model-len 2048 --max-num-seqs 1 --max-num-batched-tokens 256 --gpu-memory-utilization 1.0`. This is not an unoptimised runtime: it already uses compilation, CUDA graphs, FlashAttention 2, and a paged KV cache.
-- **Client:** Stream independent chat prompts from [benchmark_prompts.txt](benchmark_prompts.txt), with seed `42`, temperature `0`, thinking disabled, and at most 128 output tokens. Record request and token counts, cap hits, failures, latency percentiles, throughput, and server timing. No goodput target was supplied, so goodput is not measured.
+- **Client:** Stream independent chat prompts from [benchmark_prompts.txt](benchmark_workloads/short_chats/benchmark_prompts.txt), with seed `42`, temperature `0`, thinking disabled, and at most 128 output tokens. Record request and token counts, cap hits, failures, latency percentiles, throughput, and server timing. No goodput target was supplied, so goodput is not measured.
 - **Warmup and cache policy:** Send four warmup requests (excluded from the baseline), then run three measured repetitions on the same container without restarting it. Each request gets a unique salt to prevent reuse of prompt prefixes across requests; the KV cache within each request, compiled code, and CUDA graphs remain in use. Check that the runs processed comparable token counts and that prefix-cache hits remained zero.
 
 **Commands (PowerShell):**
@@ -123,9 +123,9 @@ uv run benchmark_vllm.py --model Qwen/Qwen3-4B-AWQ --concurrency 4 --requests 10
 
 ### November 29, 2026 — Official baseline results
 
-**These three repetitions are the baseline for future comparisons.** They ran from 19:42 to 19:50 (UTC+05:30), after the [four-request warmup](benchmark_results/2026-11-29-baseline/warmup.txt) completed in 6.56 s. The [environment record](benchmark_results/2026-11-29-baseline/environment.txt) confirms the container did not restart. It records the vLLM image ID and cached model revision (not pinned at launch), Docker 29.9.3, NVIDIA driver 621.40, Python 3.14.4, uv 0.11.7, and hashes of the client script, prompts, and dependency lock.
+**These three repetitions are the baseline for future comparisons.** They ran from 19:42 to 19:50 (UTC+05:30), after the [four-request warmup](benchmark_results/short_chats/2026-11-29-baseline/warmup.txt) completed in 6.56 s. The [environment record](benchmark_results/short_chats/2026-11-29-baseline/environment.txt) confirms the container did not restart. It records the vLLM image ID and cached model revision (not pinned at launch), Docker 29.9.3, NVIDIA driver 621.40, Python 3.14.4, uv 0.11.7, and hashes of the client script, prompts, and dependency lock.
 
-| Metric | [Run 1](benchmark_results/2026-11-29-baseline/run-01.txt) | [Run 2](benchmark_results/2026-11-29-baseline/run-02.txt) | [Run 3](benchmark_results/2026-11-29-baseline/run-03.txt) |
+| Metric | [Run 1](benchmark_results/short_chats/2026-11-29-baseline/run-01.txt) | [Run 2](benchmark_results/short_chats/2026-11-29-baseline/run-02.txt) | [Run 3](benchmark_results/short_chats/2026-11-29-baseline/run-03.txt) |
 |---|---:|---:|---:|
 | Requests completed / failed | 100 / 0 | 100 / 0 | 100 / 0 |
 | Prompt / output tokens | 2,518 / 12,517 | 2,518 / 12,517 | 2,518 / 12,517 |
@@ -148,7 +148,7 @@ uv run benchmark_vllm.py --model Qwen/Qwen3-4B-AWQ --concurrency 4 --requests 10
 
 **Interpretation:** Mean queue time was about **4.44 s**, roughly **99% of mean server time to first token**. The scheduler kept one request active and sampled up to three waiting. Once a reply began, its client TPOT was around 12 ms/token. In this setup the main reason users waited for text was the queue, not slow token-by-token streaming. The GPU utilisation figures are device-wide samples, not evidence of what limits decode speed.
 
-**Difference from the journal run:** The workload and server flags matched, but the new [server startup log](benchmark_results/2026-11-29-baseline/server-startup-excerpt.txt) shows a final KV cache of **23,040 tokens (3.16 GiB)**, compared with **18,432 tokens (2.53 GiB)** in the journal. Device-wide VRAM peaked at **6,061 MiB**, versus **5,413 MiB** in the journal. Even with this difference, peak cache occupancy was only 0.8% in the new runs, and throughput was close to the earlier 81.8 tokens/s. This was not a controlled test of cache sizing; the older measurements remain historical context, not comparison denominators.
+**Difference from the journal run:** The workload and server flags matched, but the new [server startup log](benchmark_results/short_chats/2026-11-29-baseline/server-startup-excerpt.txt) shows a final KV cache of **23,040 tokens (3.16 GiB)**, compared with **18,432 tokens (2.53 GiB)** in the journal. Device-wide VRAM peaked at **6,061 MiB**, versus **5,413 MiB** in the journal. Even with this difference, peak cache occupancy was only 0.8% in the new runs, and throughput was close to the earlier 81.8 tokens/s. This was not a controlled test of cache sizing; the older measurements remain historical context, not comparison denominators.
 
 **Limitations:** These are three consecutive runs in one session. With 93 of 100 replies reaching the cap each time, this baseline is useful for controlled comparisons on short prompts, not for predicting typical chat latency, long-prompt behaviour, or goodput under a latency target.
 
@@ -173,7 +173,7 @@ Using the [published checkpoint config](https://huggingface.co/Qwen/Qwen3-4B-AWQ
 | 16-bit embeddings and normalisation weights | `(151,936 × 2,560 + 196,096) × 2` | 778,304,512 |
 | **Total tensor payload** | | **2,665,925,632 (2.67 GB / 2.483 GiB)** |
 
-There are `36 × (2 × 2,560 + 2 × 128) + 2,560 = 196,096` normalisation weights. The [cached Safetensors header](benchmark_results/2026-11-29-baseline/model-memory-evidence.txt) independently confirms the payload and shows that the 16-bit embeddings and normalisation weights are stored as BF16, while the AWQ scales are FP16. The file itself also includes a roughly 100 KiB header. On disk, the checkpoint size is not a GPU allocation; the measured **2.50 GiB** vLLM model-loading figure is the runtime comparison and excludes the later KV-cache allocation.
+There are `36 × (2 × 2,560 + 2 × 128) + 2,560 = 196,096` normalisation weights. The [cached Safetensors header](benchmark_results/short_chats/2026-11-29-baseline/model-memory-evidence.txt) independently confirms the payload and shows that the 16-bit embeddings and normalisation weights are stored as BF16, while the AWQ scales are FP16. The file itself also includes a roughly 100 KiB header. On disk, the checkpoint size is not a GPU allocation; the measured **2.50 GiB** vLLM model-loading figure is the runtime comparison and excludes the later KV-cache allocation.
 
 #### KV cache per token
 
@@ -185,7 +185,7 @@ KV bytes/token = 2 × layers × KV heads × head dimension × bytes/element
                = 147,456 bytes/token = 144 KiB/token
 ```
 
-The first `2` counts the key and the value; the last `2` is the number of bytes per FP16 element. Use **8 KV heads**, not 32 query heads: Qwen3 uses grouped-query attention, so four query heads share each KV head. The [engine log](benchmark_results/2026-11-29-baseline/model-memory-evidence.txt) shows `kv_cache_dtype=auto` with `dtype=torch.float16`. AWQ's 4-bit weight storage does not make the KV cache 4-bit.
+The first `2` counts the key and the value; the last `2` is the number of bytes per FP16 element. Use **8 KV heads**, not 32 query heads: Qwen3 uses grouped-query attention, so four query heads share each KV head. The [engine log](benchmark_results/short_chats/2026-11-29-baseline/model-memory-evidence.txt) shows `kv_cache_dtype=auto` with `dtype=torch.float16`. AWQ's 4-bit weight storage does not make the KV cache 4-bit.
 
 | Capacity | Estimated KV memory |
 |---|---:|
@@ -193,7 +193,7 @@ The first `2` counts the key and the value; the last `2` is the number of bytes 
 | One full 2,048-token sequence (prompt and reply combined) | 288 MiB |
 | The baseline's 23,040-token pool (360 blocks) | 3,240 MiB = **3.164 GiB** |
 
-**Check against the official baseline:** The calculated pool size matches the [vLLM startup allocation of 3.16 GiB](benchmark_results/2026-11-29-baseline/server-startup-excerpt.txt). Adding that pool to the reported model-loading figure gives roughly **5,800 MiB**, versus **6,061 MiB** sampled device-wide in the benchmark. The remaining **~261 MiB** is not a direct measurement of one component: the device reading includes memory outside the weights and KV cache, and the two figures use different accounting scopes. The server allocates the pool to serve requests; the benchmark's 0.8% peak occupancy measures how much of the pool was in use, not how much GPU memory was allocated. No new benchmark was needed for this check.
+**Check against the official baseline:** The calculated pool size matches the [vLLM startup allocation of 3.16 GiB](benchmark_results/short_chats/2026-11-29-baseline/server-startup-excerpt.txt). Adding that pool to the reported model-loading figure gives roughly **5,800 MiB**, versus **6,061 MiB** sampled device-wide in the benchmark. The remaining **~261 MiB** is not a direct measurement of one component: the device reading includes memory outside the weights and KV cache, and the two figures use different accounting scopes. The server allocates the pool to serve requests; the benchmark's 0.8% peak occupancy measures how much of the pool was in use, not how much GPU memory was allocated. No new benchmark was needed for this check.
 
 #### Batch-1 decode bandwidth estimate
 
@@ -234,7 +234,7 @@ uv run benchmark_vllm.py --model Qwen/Qwen3-4B-AWQ --concurrency 4 --requests 10
 
 **Allowing four active sequences increased output throughput from 82.37 to 306.01 tokens/s (3.72×).** Median time to first text dropped from about 4.68 s to 53 ms. Individual replies streamed slightly more slowly once they started; the latency improvement came from removing almost all of the queue wait.
 
-The one-slot container was stopped and the four-slot container was started on the same port. The [environment record](benchmark_results/2026-11-29-continuous-batching/environment.txt) confirms matching image, cached checkpoint revision, software versions, and client file hashes. After the [four-request warmup](benchmark_results/2026-11-29-continuous-batching/warmup.txt) completed in 1.97 s, the three measured runs took place from 20:38 to 20:41 (UTC+05:30). Raw outputs: [run 1](benchmark_results/2026-11-29-continuous-batching/run-01.txt), [run 2](benchmark_results/2026-11-29-continuous-batching/run-02.txt), and [run 3](benchmark_results/2026-11-29-continuous-batching/run-03.txt).
+The one-slot container was stopped and the four-slot container was started on the same port. The [environment record](benchmark_results/short_chats/2026-11-29-continuous-batching/environment.txt) confirms matching image, cached checkpoint revision, software versions, and client file hashes. After the [four-request warmup](benchmark_results/short_chats/2026-11-29-continuous-batching/warmup.txt) completed in 1.97 s, the three measured runs took place from 20:38 to 20:41 (UTC+05:30). Raw outputs: [run 1](benchmark_results/short_chats/2026-11-29-continuous-batching/run-01.txt), [run 2](benchmark_results/short_chats/2026-11-29-continuous-batching/run-02.txt), and [run 3](benchmark_results/short_chats/2026-11-29-continuous-batching/run-03.txt).
 
 | Metric | Official baseline: 1 active sequence | Variant: up to 4 active sequences |
 |---|---:|---:|
@@ -257,7 +257,7 @@ The one-slot container was stopped and the four-slot container was started on th
 
 Each range spans the same statistic across the three runs, not a pooled percentile. Combined throughput divides the total requests or output tokens by summed wall time: **455.87 s** for the control and **122.71 s** for the variant. Client and server token counts agreed in all runs. At four slots the server averaged 3.8 active requests, and no waiting requests were observed in the samples. GPU utilisation stayed similar despite the large throughput gain: being busy for about the same fraction of the time does not mean the GPU completed the same amount of work.
 
-**Runtime differences and limits:** The [four-slot startup log](benchmark_results/2026-11-29-continuous-batching/server-startup-excerpt.txt) shows 0.04 GiB for CUDA graphs and a final cache pool of 22,528 tokens (3.09 GiB), versus 0.02 GiB and 23,040 tokens (3.16 GiB) in the baseline. These were automatic allocations in separate server starts, not independently controlled settings. Neither test came close to filling its cache. The result applies to four clients on this short, capped workload; it does not establish behaviour under higher concurrency or longer contexts.
+**Runtime differences and limits:** The [four-slot startup log](benchmark_results/short_chats/2026-11-29-continuous-batching/server-startup-excerpt.txt) shows 0.04 GiB for CUDA graphs and a final cache pool of 22,528 tokens (3.09 GiB), versus 0.02 GiB and 23,040 tokens (3.16 GiB) in the baseline. These were automatic allocations in separate server starts, not independently controlled settings. Neither test came close to filling its cache. The result applies to four clients on this short, capped workload; it does not establish behaviour under higher concurrency or longer contexts.
 
 The four-slot container was left running after these tests.
 
@@ -286,7 +286,7 @@ uv run benchmark_vllm.py --model Qwen/Qwen3-4B-AWQ --concurrency 12 --requests 1
 
 **Throughput rose from 306.01 to 805.30 output tokens/s: 2.63×, not 3×.** That is about 88% of the 918 tokens/s linear-scaling target. Users waited a little longer for replies in exchange for the higher total throughput.
 
-After the [four-request warmup](benchmark_results/2026-11-29-continuous-batching-12/warmup.txt), the 12-slot container completed three measured runs: [run 1](benchmark_results/2026-11-29-continuous-batching-12/run-01.txt), [run 2](benchmark_results/2026-11-29-continuous-batching-12/run-02.txt), and [run 3](benchmark_results/2026-11-29-continuous-batching-12/run-03.txt). The [environment record](benchmark_results/2026-11-29-continuous-batching-12/environment.txt) confirms matching image, checkpoint revision, and benchmark file hashes. Each run completed 100/100 requests with 2,518 prompt tokens, 12,517 output tokens, 93 replies reaching the cap, and zero prefix-cache hits, all matching the four-slot control.
+After the [four-request warmup](benchmark_results/short_chats/2026-11-29-continuous-batching-12/warmup.txt), the 12-slot container completed three measured runs: [run 1](benchmark_results/short_chats/2026-11-29-continuous-batching-12/run-01.txt), [run 2](benchmark_results/short_chats/2026-11-29-continuous-batching-12/run-02.txt), and [run 3](benchmark_results/short_chats/2026-11-29-continuous-batching-12/run-03.txt). The [environment record](benchmark_results/short_chats/2026-11-29-continuous-batching-12/environment.txt) confirms matching image, checkpoint revision, and benchmark file hashes. Each run completed 100/100 requests with 2,518 prompt tokens, 12,517 output tokens, 93 replies reaching the cap, and zero prefix-cache hits, all matching the four-slot control.
 
 | Metric | 4 slots / 4 clients | 12 slots / 12 clients |
 |---|---:|---:|
@@ -306,7 +306,7 @@ After the [four-request warmup](benchmark_results/2026-11-29-continuous-batching
 
 Ranges span the three run-level results. The combined rates use total measured wall time of 122.71 s and 46.63 s respectively. The scheduler reached 12 active sequences but did not sustain 12 throughout each run, and each reply's server-side token gaps were about 6% longer. Both observations help explain why throughput did not triple. Server prefill also took longer on average, while measured queue time stayed near zero. This test does not isolate the causes of slower per-request processing or the separate effects of raising server slots and client concurrency.
 
-**Memory caveat:** The [12-slot startup log](benchmark_results/2026-11-29-continuous-batching-12/server-startup-excerpt.txt) shows more memory kept for transient activations (0.72 vs 0.09 GiB) and a smaller automatic KV pool: **17,920 tokens (2.46 GiB)** versus **22,528 tokens (3.09 GiB)**. The lower device-wide VRAM reading does not mean larger batches inherently save memory. The 12-slot case fit these short requests, but 12 full 2,048-token sequences would exceed its KV pool.
+**Memory caveat:** The [12-slot startup log](benchmark_results/short_chats/2026-11-29-continuous-batching-12/server-startup-excerpt.txt) shows more memory kept for transient activations (0.72 vs 0.09 GiB) and a smaller automatic KV pool: **17,920 tokens (2.46 GiB)** versus **22,528 tokens (3.09 GiB)**. The lower device-wide VRAM reading does not mean larger batches inherently save memory. The 12-slot case fit these short requests, but 12 full 2,048-token sequences would exceed its KV pool.
 
 The 12-slot container was left running after these tests.
 
@@ -335,7 +335,7 @@ uv run benchmark_vllm.py --model Qwen/Qwen3-4B-AWQ --concurrency 24 --requests 1
 
 **Throughput rose from 805.30 to about 1,282 output tokens/s: 1.59× (+59%), not 2×.** That is about 80% of the linear-scaling target. The throughput gain came with higher time to first text, longer token gaps, and longer replies in wall-clock time.
 
-After the [four-request warmup](benchmark_results/2026-11-29-continuous-batching-24/warmup.txt), the 24-slot container completed three measured runs: [run 1](benchmark_results/2026-11-29-continuous-batching-24/run-01.txt), [run 2](benchmark_results/2026-11-29-continuous-batching-24/run-02.txt), and [run 3](benchmark_results/2026-11-29-continuous-batching-24/run-03.txt). The [environment record](benchmark_results/2026-11-29-continuous-batching-24/environment.txt) confirms matching image, cached checkpoint revision, and client file hashes. Each run completed 100/100 requests with 2,518 prompt tokens, 12,517 output tokens, 93 cap hits, and zero prefix-cache hits, matching the 12-slot control.
+After the [four-request warmup](benchmark_results/short_chats/2026-11-29-continuous-batching-24/warmup.txt), the 24-slot container completed three measured runs: [run 1](benchmark_results/short_chats/2026-11-29-continuous-batching-24/run-01.txt), [run 2](benchmark_results/short_chats/2026-11-29-continuous-batching-24/run-02.txt), and [run 3](benchmark_results/short_chats/2026-11-29-continuous-batching-24/run-03.txt). The [environment record](benchmark_results/short_chats/2026-11-29-continuous-batching-24/environment.txt) confirms matching image, cached checkpoint revision, and client file hashes. Each run completed 100/100 requests with 2,518 prompt tokens, 12,517 output tokens, 93 cap hits, and zero prefix-cache hits, matching the 12-slot control.
 
 | Metric | 12 slots / 12 clients | 24 slots / 24 clients |
 |---|---:|---:|
@@ -354,7 +354,7 @@ After the [four-request warmup](benchmark_results/2026-11-29-continuous-batching
 
 Ranges span the three run-level statistics. Combined rates use total counts divided by summed wall times (46.63 s and 29.30 s). The server reached 24 active sequences but averaged fewer than 20 in these short runs, and the mean token gap grew by about 16%. Both observations help explain the sublinear gain. The server recorded a few milliseconds of mean queue time even though the live scrapes saw no waiting requests; a brief queue can clear between scrapes.
 
-**Memory and scope:** The [24-slot startup log](benchmark_results/2026-11-29-continuous-batching-24/server-startup-excerpt.txt) reports **17,408 KV slots (2.39 GiB)**, down from 17,920 (2.46 GiB). CUDA graph memory rose from 0.06 to 0.10 GiB, while the reported transient activation allowance remained 0.72 GiB. The KV pool did not approach capacity for this workload. The runs lasted under 10 seconds each, so this measures the whole 100-request workload, not sustained throughput at 24 active sequences.
+**Memory and scope:** The [24-slot startup log](benchmark_results/short_chats/2026-11-29-continuous-batching-24/server-startup-excerpt.txt) reports **17,408 KV slots (2.39 GiB)**, down from 17,920 (2.46 GiB). CUDA graph memory rose from 0.06 to 0.10 GiB, while the reported transient activation allowance remained 0.72 GiB. The KV pool did not approach capacity for this workload. The runs lasted under 10 seconds each, so this measures the whole 100-request workload, not sustained throughput at 24 active sequences.
 
 The 24-slot container was left running after these tests.
 
@@ -383,7 +383,7 @@ uv run benchmark_vllm.py --model Qwen/Qwen3-4B-AWQ --concurrency 96 --requests 1
 
 **Throughput rose from 1,282 to about 1,633 output tokens/s: 1.27× (+27%).** But median end-to-end latency rose from about 2.10 s to 5.91 s. The KV cache reached capacity and vLLM recorded 13 preemptions per run.
 
-After the [four-request warmup](benchmark_results/2026-11-29-continuous-batching-96/warmup.txt), the 96-slot container completed three measured runs: [run 1](benchmark_results/2026-11-29-continuous-batching-96/run-01.txt), [run 2](benchmark_results/2026-11-29-continuous-batching-96/run-02.txt), and [run 3](benchmark_results/2026-11-29-continuous-batching-96/run-03.txt). The [environment record](benchmark_results/2026-11-29-continuous-batching-96/environment.txt) confirms matching image, cached checkpoint revision, and benchmark file hashes. Each run completed all 100 requests with no failures, 2,518 prompt and 12,517 output tokens, 93 cap hits, and zero prefix-cache hits, matching the 24-slot control.
+After the [four-request warmup](benchmark_results/short_chats/2026-11-29-continuous-batching-96/warmup.txt), the 96-slot container completed three measured runs: [run 1](benchmark_results/short_chats/2026-11-29-continuous-batching-96/run-01.txt), [run 2](benchmark_results/short_chats/2026-11-29-continuous-batching-96/run-02.txt), and [run 3](benchmark_results/short_chats/2026-11-29-continuous-batching-96/run-03.txt). The [environment record](benchmark_results/short_chats/2026-11-29-continuous-batching-96/environment.txt) confirms matching image, cached checkpoint revision, and benchmark file hashes. Each run completed all 100 requests with no failures, 2,518 prompt and 12,517 output tokens, 93 cap hits, and zero prefix-cache hits, matching the 24-slot control.
 
 | Metric | 24 slots / 24 clients | 96 slots / 96 clients |
 |---|---:|---:|
@@ -402,9 +402,9 @@ After the [four-request warmup](benchmark_results/2026-11-29-continuous-batching
 | Preemption events per run | 0 | 13 |
 | Peak sampled device-wide VRAM (MiB) | 5,401 (66.0%) | 5,469 (66.8%) |
 
-Ranges span the three run-level statistics. Combined rates divide summed counts by summed wall time: 29.30 s and 23.00 s respectively. The server reached its 96-slot cap but averaged about 67 active requests. Mean token gaps were about 2.7× longer, and queueing grew. The [preemption counters](benchmark_results/2026-11-29-continuous-batching-96/preemptions.txt) rose by 13 after each run (39 total); these count events, not necessarily distinct requests. This confirms cache pressure, but the experiment does not isolate how much of the latency increase was caused by preemption rather than larger scheduling steps or the larger incoming burst.
+Ranges span the three run-level statistics. Combined rates divide summed counts by summed wall time: 29.30 s and 23.00 s respectively. The server reached its 96-slot cap but averaged about 67 active requests. Mean token gaps were about 2.7× longer, and queueing grew. The [preemption counters](benchmark_results/short_chats/2026-11-29-continuous-batching-96/preemptions.txt) rose by 13 after each run (39 total); these count events, not necessarily distinct requests. This confirms cache pressure, but the experiment does not isolate how much of the latency increase was caused by preemption rather than larger scheduling steps or the larger incoming burst.
 
-**Memory and scope:** The [96-slot startup log](benchmark_results/2026-11-29-continuous-batching-96/server-startup-excerpt.txt) shows a **15,872-token KV pool (2.18 GiB)**, down from 17,408 tokens (2.39 GiB). CUDA graph memory rose from 0.10 to 0.26 GiB; the transient activation allowance remained 0.72 GiB. vLLM filled its reserved pool even though the device-wide VRAM reading was only 66.8%; unused device memory was not available as cache blocks under this configuration. With 96 clients and 100 total requests, these runs measure a short burst and its drain, not sustained 96-way serving.
+**Memory and scope:** The [96-slot startup log](benchmark_results/short_chats/2026-11-29-continuous-batching-96/server-startup-excerpt.txt) shows a **15,872-token KV pool (2.18 GiB)**, down from 17,408 tokens (2.39 GiB). CUDA graph memory rose from 0.10 to 0.26 GiB; the transient activation allowance remained 0.72 GiB. vLLM filled its reserved pool even though the device-wide VRAM reading was only 66.8%; unused device memory was not available as cache blocks under this configuration. With 96 clients and 100 total requests, these runs measure a short burst and its drain, not sustained 96-way serving.
 
 The 96-slot container was left running. **Next suggested step:** If looking for a better interactive throughput–latency trade-off, test an intermediate setting such as 48 slots before treating 96 as a serving default.
 
@@ -412,8 +412,196 @@ The 96-slot container was left running. **Next suggested step:** If looking for 
 
 Generated six PNGs from all 15 measured short-chat runs, covering the one-slot baseline and the 4-, 12-, 24-, and 96-slot configurations. Warmups and the older journal runs were excluded. The charts label server slots separately from client concurrency.
 
-- [Time to first text](benchmark_plots/ttft.png), [end-to-end latency](benchmark_plots/end_to_end_latency.png), and [estimated client TPOT](benchmark_plots/tpot.png): p50, p95, and p99, shown as the median of each run-level statistic with its run-to-run range. TTFT uses a logarithmic axis so both the queued baseline and the faster cases are readable.
-- [Server inter-token latency](benchmark_plots/server_itl.png): the median of the run-level server means and their range, separate from estimated client TPOT.
-- [Throughput](benchmark_plots/throughput.png): combined output tokens/s and requests/s, with per-run ranges. [KV-cache occupancy](benchmark_plots/kv_cache_occupancy.png): sampled mean and highest sampled peak, with each configuration's own reserved pool size shown.
+- [Time to first text](benchmark_plots/short_chats/batching_scaling/ttft.png), [end-to-end latency](benchmark_plots/short_chats/batching_scaling/end_to_end_latency.png), and [estimated client TPOT](benchmark_plots/short_chats/batching_scaling/tpot.png): p50, p95, and p99, shown as the median of each run-level statistic with its run-to-run range. TTFT uses a logarithmic axis so both the queued baseline and the faster cases are readable.
+- [Server inter-token latency](benchmark_plots/short_chats/batching_scaling/server_itl.png): the median of the run-level server means and their range, separate from estimated client TPOT.
+- [Throughput](benchmark_plots/short_chats/batching_scaling/throughput.png): combined output tokens/s and requests/s, with per-run ranges. [KV-cache occupancy](benchmark_plots/short_chats/batching_scaling/kv_cache_occupancy.png): sampled mean and highest sampled peak, with each configuration's own reserved pool size shown.
 
 Added Matplotlib with `uv add matplotlib`. Regenerate the figures from the archived logs in PowerShell with `uv run --locked plot_benchmark_results.py`. No new benchmark runs were needed.
+
+### November 29, 2026 — Long-prompt postmortem pilot
+
+**Question:** Can the same Qwen3-4B-AWQ checkpoint use a shared system handbook of about 2,000 tokens and produce useful incident reports beyond 1,024 output tokens? This is a workload validation, not a performance comparison. The [system handbook](benchmark_workloads/postmortem/system_prompt.md) stays identical across three independent [synthetic cases](benchmark_workloads/postmortem/cases/).
+
+**Setup and checks:** Use a separate vLLM server with an 8,192-token context (prompt and reply combined), a 2,048-output-token cap, and one request at a time for the pilot. Count raw system tokens and formatted chat tokens with the served tokenizer. For each reply, check output length, whether it stopped naturally, required sections, and whether major facts and uncertainties match its case. Keep temperature `0` and thinking disabled. Use unique request salts; this pilot does not compare prefix caching or chunked prefill.
+
+**Result:** The workload passed the length check. The shared system text was **1,975 tokens**; the three formatted prompts shared **1,989 identical leading tokens**, including chat framing and some common user-prompt wording. Formatted prompts took **2,355–2,369 tokens**; even adding the full 2,048-token output budget uses at most **4,417 of 8,192 tokens**. All three reports stopped naturally above 1,024 tokens, without reaching the cap.
+
+| Case | Input tokens | Output tokens | Fact-check notes |
+|---|---:|---:|---|
+| Checkout latency | 2,369 | 1,252 | Retained the web latency peak and mitigation/recovery times. The summary stated that the new validation path triggered the incident more confidently than the evidence supports. |
+| Inventory report delay | 2,369 | 1,388 | Retained the 04:37 publication and the partial check of 20 items. The summary confused the missed 03:45 target with the operator's 03:52 detection, though the timeline listed both correctly. |
+| Notification backlog | 2,355 | 1,257 | Retained the 09:29 mitigation and 09:47 return to normal queue age. The timeline gave a 09:10 rollout completion time, although the record only times the start. |
+
+All replies had the intended seven sections in order, but numbered the headings and sometimes changed their case, so none passed the exact-heading check. The cases are suitable for a longer-output performance workload, but this pilot did not establish reliable factual accuracy or exact format adherence.
+
+**Evidence and reproduction:** The [8K server environment](benchmark_results/postmortem/2026-11-29-postmortem-pilot/environment.txt) records the switch from the stopped 96-slot container to `vllm-qwen3-4b-postmortem-8k` and the exact launch command. The new server uses the same cached Qwen3-4B-AWQ checkpoint and vLLM 0.34.0, with four server slots and a 256-token scheduling budget. Its [startup log](benchmark_results/postmortem/2026-11-29-postmortem-pilot/server-startup-excerpt.txt) reports a KV pool of 18,432 tokens (2.53 GiB). The [server counters](benchmark_results/postmortem/2026-11-29-postmortem-pilot/metrics-after-pilot.txt) show zero hits out of 7,093 queried prompt tokens and zero preemptions in this sequential pilot. The [sample answers](benchmark_results/postmortem/2026-11-29-postmortem-pilot/responses/responses.md) and [token/format summary](benchmark_results/postmortem/2026-11-29-postmortem-pilot/responses/summary.json) are archived alongside the raw responses.
+
+```powershell
+uv run --locked validate_postmortem.py --count-only
+uv run --locked validate_postmortem.py --max-tokens 2048
+```
+
+The 8K server was left running. **Next suggested step:** Refine the timeline and evidence instructions, then expand and freeze the case set before defining the prefix-caching and chunked-prefill controls.
+
+### November 29, 2026 — Postmortem case-set expansion
+
+Expanded the [postmortem workload](benchmark_workloads/postmortem/README.md) to **32 distinct cases**: the three original cases plus 29 new synthetic records. At four clients in flight, this gives the server several opportunities to refill its active slots without paying to generate hundreds of long replies per run. It is a starting size for repeated comparisons of throughput and median latency, not for precise tail estimates: with 32 requests, the script's nearest-rank p95 is the second-slowest request and p99 is the maximum.
+
+The [token-count check](benchmark_results/postmortem/2026-11-29-case-set-validation/token-counts.txt) confirmed that all formatted prompts are **2,276–2,369 tokens** and share the same **1,989 leading tokens**. With the 2,048-token output cap, the largest request budget is **4,417 of 8,192 context tokens**. The 1,975-token handbook and original case texts match the archived pilot. The validator still defaults to the three pilot cases; `--case-set all --count-only` checks all 32 without generating replies.
+
+No new postmortems were generated and no performance benchmark was run. **Next suggested step:** Sample replies from the new cases to confirm they still exercise long generation before fixing the workload for the two comparisons.
+
+**Prompt wording update:** All 32 model-facing cases now say “Use only this incident record,” and the system handbook no longer calls the service fictional. The workload documentation still identifies the source data as synthetic; it is not sent to the model. The [updated token check](benchmark_results/postmortem/2026-11-29-case-set-validation/token-counts-neutral-wording.txt) found that the 1,975-token system prompt and 1,989-token shared prefix stayed the same length. The formatted inputs now span 2,276–2,367 tokens. Earlier prompt versions and replies remain in the pilot archive; no replies were regenerated.
+
+### November 29, 2026 — Postmortem benchmark client
+
+Added [`benchmark_postmortem.py`](benchmark_postmortem.py) with explicit `--prefix-caching enabled|disabled` and configurable `--concurrency`. It runs the 32 cases by default with the same streaming metrics as the short-chat benchmark, plus an output-length summary and the server's preemption counter. The client checks the 8K context and token budget, and fingerprints the prompt set for later comparisons.
+
+Leave vLLM's prefix-caching capability enabled in both modes. An unmeasured, one-output-token warmup uses the same handbook but a user prompt outside the measured case set. With reuse enabled, all requests in one run share a fresh salt so the warmup can prime the prefix without reusing entries from earlier runs. With reuse disabled, unique salts prevent sharing. The server counters must confirm the selected mode; a missing or unexpected hit count makes the command fail.
+
+**Smoke test:** At concurrency 2 with a 16-token output cap, both modes completed two requests and processed 4,662 prompt tokens and 32 output tokens. The disabled run recorded **0** prefix-hit tokens; enabled recorded **3,968**. A one-request check of the short-chat client also passed. The smoke tests verified the implementation, not performance at the intended workload.
+
+```powershell
+uv run --locked benchmark_postmortem.py --prefix-caching disabled --concurrency 2 --requests 2 --max-tokens 16 --seed 42
+uv run --locked benchmark_postmortem.py --prefix-caching enabled  --concurrency 2 --requests 2 --max-tokens 16 --seed 42
+uv run --locked benchmark_vllm.py --requests 1 --concurrency 1 --max-tokens 8
+```
+
+**Next suggested step:** Agree the matched run protocol before running the full prefix-caching comparison.
+
+### November 29, 2026 — Postmortem baseline protocol
+
+**Question and control:** How long do the postmortem requests take when vLLM must process the full prompt for every request? This is a new control for the long-prompt workload, not a replacement for the short-chat baseline. I expect zero prefix-cache hits even though the prompts share 1,989 leading tokens. For a later matched comparison, I expect allowing reuse to reduce prefill time and the wait for first text more directly than it changes token-by-token decode.
+
+**Fixed settings:** Use the existing `vllm-qwen3-4b-postmortem-8k` container (`Qwen/Qwen3-4B-AWQ`, vLLM `0.34.0`, RTX 4060 Laptop GPU). The server uses `--dtype float16 --max-model-len 8192 --max-num-seqs 4 --max-num-batched-tokens 256 --gpu-memory-utilization 1.0`. Keep four client requests in flight, use all 32 distinct cases in the same seed-42 order, and cap replies at 2,048 output tokens with temperature `0` and thinking disabled. Leave vLLM's prefix-caching capability on, but isolate every request with its own salt. Each repetition has the client's separate one-output-token warmup, excluded from measured time and counters. No goodput target is supplied.
+
+**Measurements:** Run three repetitions without restarting the server. Compare workload fingerprints, prompt and output token counts, output lengths, cap hits, failures, and cache-hit counters before summarising variability. Record throughput, client TTFT, end-to-end latency and TPOT, server queue, prefill, decode and ITL, and sampled KV-cache occupancy and VRAM. At 32 requests, treat p99 as the run maximum, not a stable tail estimate.
+
+**Measured command (PowerShell; repeat three times):**
+
+```powershell
+uv run --locked benchmark_postmortem.py --model Qwen/Qwen3-4B-AWQ --prefix-caching disabled --concurrency 4 --requests 32 --max-tokens 2048 --seed 42
+```
+
+### November 29, 2026 — Official postmortem baseline results
+
+**The cache-disabled control delivered 183.33 output tokens/s and 0.1367 requests/s.** All 96 measured requests completed. Every reply reached at least 1,024 output tokens, none hit the 2,048-token cap, and vLLM recorded zero prefix hits and zero KV-cache preemptions.
+
+The runs took place from 23:13 to 23:25 (UTC+05:30). The [environment record](benchmark_results/postmortem/2026-11-29-prefix-caching-baseline/environment.txt) records the exact command, container and checkpoint IDs, software versions, and hashes of the client code and prompt files. The server did not restart or change configuration. All three runs reported the same workload fingerprint.
+
+| Metric | [Run 1](benchmark_results/postmortem/2026-11-29-prefix-caching-baseline/run-01.txt) | [Run 2](benchmark_results/postmortem/2026-11-29-prefix-caching-baseline/run-02.txt) | [Run 3](benchmark_results/postmortem/2026-11-29-prefix-caching-baseline/run-03.txt) |
+|---|---:|---:|---:|
+| Requests completed / failed | 32 / 0 | 32 / 0 | 32 / 0 |
+| Wall time (s) | 233.08 | 234.27 | 234.88 |
+| Prompt / output tokens | 73,482 / 42,768 | 73,482 / 43,103 | 73,482 / 42,871 |
+| Output tokens/s | 183.5 | 184.0 | 182.5 |
+| Output length, median / max (tokens) | 1,336 / 1,543 | 1,329.5 / 1,603 | 1,338.5 / 1,655 |
+| Client TTFT, p50 / p95 / p99 (s) | 0.947 / 2.396 / 3.181 | 0.950 / 2.423 / 3.219 | 0.949 / 2.421 / 3.214 |
+| Client end-to-end, p50 / p95 / p99 (s) | 28.08 / 32.13 / 34.00 | 28.14 / 34.02 / 35.31 | 28.40 / 32.22 / 36.24 |
+| Estimated client TPOT, p50 / p95 / p99 (ms/token) | 20.7 / 21.4 / 21.6 | 20.7 / 21.5 / 21.6 | 20.8 / 21.6 / 21.7 |
+| Server mean queue / prefill time (ms) | 149.23 / 910.10 | 154.31 / 915.73 | 154.00 / 918.13 |
+| Server mean decode (s) / ITL (ms) | 27.52 / 20.61 | 27.73 / 20.61 | 27.58 / 20.60 |
+| Prefix-cache hits / queried tokens | 0 / 73,482 | 0 / 73,482 | 0 / 73,482 |
+| Peak sampled KV-cache occupancy | 78.0% | 78.4% | 78.0% |
+| KV-cache preemptions | 0 | 0 | 0 |
+| Peak device-wide VRAM (MiB) | 5,453 | 5,453 | 5,453 |
+
+**Repeatability:** Combined rates use 96 requests and 128,742 output tokens over 702.23 s of measured wall time. Client and server token counts agreed in each run. Output counts varied by 335 tokens between the lowest and highest run (less than 0.8%), despite identical input and generation settings. Keep tracking output length and cap hits when comparing against reuse, rather than comparing requests/s alone. Percentiles are per run; p99 equals the slowest request with 32 samples.
+
+**Interpretation:** Users waited about **0.95 s** for first text and **28 s** for a complete reply at the median. Server prefill averaged about **0.91 s** per request, while decode averaged **27.5–27.7 s**. That makes TTFT and server prefill the most direct indicators for a prefix-caching test. The average sampled active count was 3.9, and peak KV occupancy was 78.4% of the 18,432-token pool without preemptions. Peak device-wide VRAM was 66.6% of the GPU's capacity; it is a different measure from occupation of the reserved KV pool.
+
+**Next suggested step:** Repeat the same three-run protocol with `--prefix-caching enabled` as the only intended change. No cache-enabled full runs were launched.
+
+### November 29, 2026 — Postmortem prefix-caching comparison protocol
+
+**Hypothesis:** Reusing the common prefix will reduce server prefill time and client time to first text. The control spent much more time decoding than processing the prompt, so I expect a smaller improvement in end-to-end latency and whole-run throughput.
+
+**Single intended change:** Repeat the [official cache-disabled baseline](#november-29-2026--official-postmortem-baseline-results) with `--prefix-caching enabled`. Keep the same 8K server process, four active server slots, four client requests in flight, 256-token scheduling budget, prompt files, seed, temperature, thinking setting, and 2,048-output-token cap. Each run still has one unmeasured warmup with a one-token cap. This time the warmup and measured requests use a fresh shared salt, allowing reuse within that run but not across runs.
+
+**Checks and metrics:** Run three repetitions. Check that the workload fingerprint and prompt token counts match, then track output counts, cap hits, failures, prefix hits, and preemptions. Compare prefill and TTFT first, then end-to-end latency, throughput and ITL, and sampled cache and device memory. Report per-run variation rather than pooling latency percentiles.
+
+**Measured command (PowerShell; repeat three times):**
+
+```powershell
+uv run --locked benchmark_postmortem.py --model Qwen/Qwen3-4B-AWQ --prefix-caching enabled --concurrency 4 --requests 32 --max-tokens 2048 --seed 42
+```
+
+### November 29, 2026 — Postmortem prefix-caching results
+
+**Prefix reuse cut median time to first text by 80% and raised output throughput by 19%.** The server reused 86.4% of queried prompt tokens in all three enabled runs. Median end-to-end latency fell by 14%, a smaller improvement because generating the long reply still dominates the total time.
+
+The enabled runs took place from 23:32 to 23:42 (UTC+05:30). The [environment record](benchmark_results/postmortem/2026-11-29-prefix-caching-enabled/environment.txt) confirms that the server process, checkpoint, client code, dependency lock, and prompt hashes matched the control. All runs reported the same workload fingerprint. Raw enabled logs: [run 1](benchmark_results/postmortem/2026-11-29-prefix-caching-enabled/run-01.txt), [run 2](benchmark_results/postmortem/2026-11-29-prefix-caching-enabled/run-02.txt), and [run 3](benchmark_results/postmortem/2026-11-29-prefix-caching-enabled/run-03.txt).
+
+| Metric | Prefix reuse disabled | Prefix reuse enabled |
+|---|---:|---:|
+| Completed / failed, all runs | 96 / 0 | 96 / 0 |
+| Prompt tokens, each run | 73,482 | 73,482 |
+| Output tokens, all runs | 128,742 | 128,614 |
+| Replies with at least 1,024 output tokens / cap hits | 96 / 0 | 96 / 0 |
+| Prefix hits / queried tokens, each run | 0 / 73,482 | 63,488 / 73,482 (86.4%) |
+| Wall time per run (s) | 233.08–234.88 | 195.72–196.00 |
+| Output tokens/s, combined | 183.33 | 218.86 |
+| Requests/s, combined | 0.1367 | 0.1634 |
+| Client TTFT, p50 / p95 / p99 (ms) | 946.8–950.1 / 2,395.9–2,423.0 / 3,181.0–3,218.9 | 187.3–193.1 / 389.0–389.3 / 523.2–526.5 |
+| Client end-to-end latency, p50 / p95 / p99 (s) | 28.08–28.40 / 32.13–34.02 / 34.00–36.24 | 23.94–24.43 / 26.32–28.08 / 27.79–30.01 |
+| Estimated client TPOT, p50 (ms/token) | 20.7–20.8 | 17.8 |
+| Server mean prefill (ms) | 910.10–918.13 | 172.73–172.79 |
+| Server mean queue (ms) | 149.23–154.31 | 6.83–7.10 |
+| Server mean decode (s) / ITL (ms) | 27.52–27.73 / 20.60–20.61 | 23.73–23.85 / 17.77–17.78 |
+| Peak sampled KV-cache occupancy | 78.0–78.4% | 46.0% |
+| KV-cache preemptions, each run | 0 | 0 |
+| Peak sampled device-wide VRAM (MiB) | 5,453 | 5,453 |
+
+Ranges span the three run-level statistics. Combined rates divide total counts by summed measured wall time (702.23 s disabled, 587.66 s enabled). The headline latency changes use the median of the three run medians, not pooled percentiles. Output volume differed by only 0.1%, so the throughput gain did not come from materially shorter replies. At 32 requests per run, p99 is still the run maximum.
+
+**Interpretation:** vLLM reported an average of **1,984 cached tokens per request**, consistent with reusing 31 full 64-token blocks of the 1,989-token shared prefix. Mean server prefill dropped from **915 ms to 173 ms** (81%), and median client TTFT fell from **949 ms to 193 ms**. Server token gaps also fell from about **20.61 ms to 17.78 ms**. Prefix caching does not skip generating output tokens. Less prompt work competing with decode is one possible explanation for the shorter gaps, but this comparison does not isolate that mechanism. The same GPU memory remained allocated, while less of the reserved KV pool was occupied.
+
+**Scope:** This measures a deliberately warmed prefix and a workload in which every request shares it. It does not measure the cost of a cold prefix, cache eviction under a mixed workload, or output correctness. **Next suggested step:** Design the chunked-prefill comparison with prefix reuse held fixed.
+
+### November 29, 2026 — Chunked prefill: 256-token control protocol
+
+**Question:** At eight server slots and eight clients, what latency and throughput does a 256-token scheduling budget deliver when every long prompt must be processed? The ~2,300-token formatted prompts exceed one scheduling step. A later matched run at a larger budget can test whether processing more prompt tokens at once reduces TTFT at the expense of streaming smoothness. This run alone does not measure the effect of changing the budget.
+
+**Setup:** Create a separate 8K server with `--max-num-seqs 8 --max-num-batched-tokens 256` using the same cached Qwen3-4B-AWQ checkpoint, image, and GPU. Use all 32 cases, seed `42`, eight client requests in flight, and the 2,048-output-token cap. Block prefix reuse with unique request salts and verify zero hits. Run the same one-token warmup before each of three measured repetitions. The client refills slots as requests complete; it does not deliberately stagger prompt arrivals or time inter-chunk gaps on individual streams.
+
+**Checks:** Report client TTFT, end-to-end latency, TPOT, server queue/prefill/decode/ITL, throughput, token counts, failures, and cap hits. Check sampled active requests, cache occupancy, and preemptions: eight long sequences may exceed the available KV pool even if device-wide VRAM appears to have headroom. Do not use the earlier four-client runs as a causal comparison of prefill budget.
+
+**Commands (PowerShell; launch through WSL):**
+
+```powershell
+docker stop vllm-qwen3-4b-postmortem-8k
+wsl -d Ubuntu-26.04 -e docker run -d --pull=never --name vllm-qwen3-4b-postmortem-8k-batch8 --gpus all `
+    -v '/home/rahul/.cache/huggingface:/root/.cache/huggingface' --env HF_HUB_OFFLINE=1 `
+    -p 127.0.0.1:8000:8000 --ipc=host vllm/vllm:v0.34.0 `
+    --model Qwen/Qwen3-4B-AWQ --dtype float16 --max-model-len 8192 --max-num-seqs 8 `
+    --max-num-batched-tokens 256 --gpu-memory-utilization 1.0
+# Once the 8K server is ready, repeat the measured command three times:
+uv run --locked benchmark_postmortem.py --model Qwen/Qwen3-4B-AWQ --prefix-caching disabled --concurrency 8 --requests 32 --max-tokens 2048 --seed 42
+```
+
+### November 30, 2026 — Chunked prefill: 256-token control results
+
+**The eight-slot, eight-client control delivered 206.21 output tokens/s and 0.1534 requests/s.** All 96 requests completed, but the KV cache filled in every run and vLLM recorded **46 preemption events** in total.
+
+The server was launched just before midnight; the measured runs took place from 00:00 to 00:11 (UTC+05:30) on November 30. The [environment record](benchmark_results/postmortem/2026-11-29-chunked-prefill-256/environment.txt) contains the launch and client commands, exact image and checkpoint, and workload hashes. The [startup log](benchmark_results/postmortem/2026-11-29-chunked-prefill-256/server-startup-excerpt.txt) confirms chunked prefill was enabled at 256 tokens and the reserved KV pool held **17,920 tokens (2.46 GiB)**.
+
+| Metric | [Run 1](benchmark_results/postmortem/2026-11-29-chunked-prefill-256/run-01.txt) | [Run 2](benchmark_results/postmortem/2026-11-29-chunked-prefill-256/run-02.txt) | [Run 3](benchmark_results/postmortem/2026-11-29-chunked-prefill-256/run-03.txt) |
+|---|---:|---:|---:|
+| Requests completed / failed | 32 / 0 | 32 / 0 | 32 / 0 |
+| Wall time (s) | 207.71 | 209.90 | 208.38 |
+| Prompt / output tokens | 73,482 / 42,869 | 73,482 / 42,934 | 73,482 / 43,283 |
+| Output tokens/s | 206.4 | 204.5 | 207.7 |
+| Replies with at least 1,024 output tokens / cap hits | 32 / 0 | 32 / 0 | 32 / 0 |
+| Client TTFT, p50 / p95 / p99 (s) | 6.90 / 29.75 / 37.92 | 11.80 / 24.72 / 37.92 | 8.95 / 29.99 / 38.10 |
+| Client end-to-end, p50 / p95 / p99 (s) | 46.11 / 66.51 / 71.71 | 48.22 / 64.00 / 75.30 | 48.51 / 66.27 / 70.85 |
+| Estimated client TPOT, p50 / p95 / p99 (ms/token) | 26.2 / 40.5 / 43.3 | 26.3 / 38.0 / 46.1 | 25.8 / 38.3 / 47.1 |
+| Server mean queue / prefill (s) | 10.87 / 1.03 | 10.69 / 1.38 | 10.83 / 1.04 |
+| Server mean decode (s) / ITL (ms) | 36.60 / 27.34 | 36.82 / 27.46 | 37.07 / 27.43 |
+| Prefix hits / queried tokens | 0 / 73,482 | 0 / 73,482 | 0 / 73,482 |
+| Peak sampled active / waiting requests | 7 / 7 | 7 / 7 | 7 / 7 |
+| Peak sampled KV occupancy / preemption events | 100% / 13 | 100% / 21 | 100% / 12 |
+| Peak sampled device-wide VRAM (MiB) | 5,433 | 5,433 | 5,433 |
+
+**Interpretation:** The client and server counts matched and prefix reuse stayed off. The combined rate uses 129,086 output tokens over 625.99 s. Median TTFT varied much more than throughput; the median of the three run medians was 8.95 s. Mean server queue time was roughly 10.8 s per request, much longer than mean prefill time. Although eight slots were configured, the sampled running count averaged 5.3–5.4 and peaked at seven. The reserved cache filled while device-wide VRAM peaked at only **66.4%**; spare device memory did not translate into available KV blocks under this configuration.
+
+**Scope and next step:** This is a valid control for changing the token budget at **8 slots / 8 clients**, but it includes cache pressure and queueing. If the wider-budget run changes either, it will not isolate the effect of chunk size on streaming. For a cleaner demonstration, use a workload that fits the KV pool and deliberately overlap incoming prompts with ongoing replies. The eight-slot server was left running; no wider-budget runs were started.

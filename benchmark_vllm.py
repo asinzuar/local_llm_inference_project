@@ -9,6 +9,7 @@ import secrets
 import shutil
 import statistics
 import subprocess
+import sys
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -17,6 +18,11 @@ from http.client import HTTPException
 from pathlib import Path
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
+
+
+DEFAULT_PROMPTS = (Path(__file__).resolve().parent / "benchmark_workloads"
+                   / "short_chats" / "benchmark_prompts.txt")
+REQUEST_ERRORS = (OSError, ValueError, RuntimeError, HTTPException)
 
 
 @dataclass
@@ -29,10 +35,13 @@ class Result:
     finish_reason: str | None
 
 
-def chat(base, model, prompt, max_tokens, timeout, salt):
+def chat(base, model, prompt, max_tokens, timeout, salt, *, system_prompt=None):
+    messages = [{"role": "user", "content": prompt}]
+    if system_prompt is not None:
+        messages.insert(0, {"role": "system", "content": system_prompt})
     payload = {
         "model": model,
-        "messages": [{"role": "user", "content": prompt}],
+        "messages": messages,
         "chat_template_kwargs": {"enable_thinking": False},
         "temperature": 0,
         "max_tokens": max_tokens,
@@ -98,7 +107,7 @@ TIMINGS = {
 }
 GAUGES = ("num_requests_running", "num_requests_waiting", "kv_cache_usage_perc")
 COUNTERS = ("prefix_cache_queries_total", "prefix_cache_hits_total",
-            "prompt_tokens_total", "generation_tokens_total")
+             "prompt_tokens_total", "generation_tokens_total", "num_preemptions_total")
 METRIC_NAMES = set(GAUGES + COUNTERS) | {
     name + suffix for name in TIMINGS.values() for suffix in ("_sum", "_count", "_bucket")
 }
@@ -164,20 +173,22 @@ def report_server(before, after, samples, elapsed, completed):
     if count != completed:
         print("  Server request count does not match client completions "
               "(other traffic, late metrics, or missing counters).")
-    prompt, output, queries, hits = (delta.get((name, None), -1) for name in
-                                    (COUNTERS[2], COUNTERS[3], COUNTERS[0], COUNTERS[1]))
+    queries, hits, prompt, output, preemptions = (delta.get((name, None), -1) for name in COUNTERS)
     if prompt >= 0 and output >= 0:
         print(f"  Tokens: {prompt:g} prompt + {output:g} output "
               f"({output / elapsed:.1f} output tokens/s over client wall time)")
     if queries >= 0 and hits >= 0:
         rate = f" ({hits / queries:.1%} hit rate)" if queries else ""
         print(f"  Prefix cache: {hits:g} hit / {queries:g} queried tokens{rate}")
+    if preemptions >= 0:
+        print(f"  KV-cache preemption events: {preemptions:g}")
     print(f"  Live gauges ({len(samples)} scrapes during the test):")
     for name, label, scale, unit in zip(GAUGES, ("Running", "Waiting", "KV cache occupied"),
                                        (1, 1, 100), ("requests", "requests", "%")):
         values = [sample[name, None] * scale for sample in samples if (name, None) in sample]
         if values:
             print(f"    {label}: mean {statistics.mean(values):.1f}, peak {max(values):.1f} {unit}")
+    return queries, hits
 
 
 GPU_FIELDS = ("utilization.gpu", "utilization.memory", "memory.used", "memory.total",
@@ -222,52 +233,76 @@ def distribution(label, values, unit, *, include_p99=False):
           f"p95 {p95:.1f}{tail}, max {ordered[-1]:.1f} {unit} (n={n})")
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+def benchmark_parser(description, *, requests, concurrency, max_tokens):
+    parser = argparse.ArgumentParser(description=description)
     parser.add_argument("--model", default="Qwen/Qwen3-4B-AWQ")
     parser.add_argument("--port", type=int, default=8000, help="port on 127.0.0.1")
-    parser.add_argument("--requests", type=int, default=100)
-    parser.add_argument("--concurrency", type=int, default=30)
-    parser.add_argument("--max-tokens", type=int, default=128)
+    parser.add_argument("--requests", type=int, default=requests)
+    parser.add_argument("--concurrency", type=int, default=concurrency,
+                        help="maximum client requests in flight")
+    parser.add_argument("--max-tokens", type=int, default=max_tokens)
     parser.add_argument("--goodput-target-ms", type=float,
                         help="report goodput for this client end-to-end latency target (ms)")
     parser.add_argument("--timeout", type=float, default=120, help="socket timeout in seconds")
     parser.add_argument("--seed", type=int, default=42, help="sets prompt selection and submission order")
-    parser.add_argument("--prompts", type=Path, default=Path(__file__).with_name("benchmark_prompts.txt"))
-    parser.add_argument("--reuse-prefixes", action="store_true", help="omit cache_salt to allow shared/warm prefixes")
     parser.add_argument("--gpu", type=int, default=0, help="nvidia-smi GPU index")
-    args = parser.parse_args()
+    return parser
+
+
+def validate_benchmark_args(parser, args, prompts):
     if min(args.requests, args.concurrency, args.max_tokens, args.timeout) <= 0:
         parser.error("requests, concurrency, max-tokens, and timeout must be positive")
     if args.goodput_target_ms is not None and (
             not math.isfinite(args.goodput_target_ms) or args.goodput_target_ms <= 0):
         parser.error("--goodput-target-ms must be finite and positive")
-    try:
-        prompts = [line.strip() for line in args.prompts.read_text(encoding="utf-8").splitlines()
-                   if line.strip()]
-    except OSError as exc:
-        parser.error(str(exc))
-    if len(prompts) != len(set(prompts)):
-        parser.error("prompt file contains duplicate lines")
     if not prompts or args.concurrency > args.requests:
         parser.error("provide at least one prompt and set concurrency <= requests")
+    if len(prompts) != len(set(prompts)):
+        parser.error("provide distinct prompts; duplicates were found")
+
+
+def run_benchmark(args, prompts, *, cache_policy, system_prompt=None, warmup_prompt=None,
+                  verify_prefix_cache=False):
+    cache_labels = {
+        "isolated": "unique salt per request (no cross-request reuse)",
+        "shared": "one shared salt for this run (reuse allowed only within the run)",
+        "unsalted": "unsalted (reuse allowed)",
+    }
+    cache_label = cache_labels[cache_policy]
     rng = random.Random(args.seed)
     selected = []
     while len(selected) < args.requests:
         selected.extend(rng.sample(prompts, min(len(prompts), args.requests - len(selected))))
-    run_salt = None if args.reuse_prefixes else secrets.token_hex(16)
+    run_salt = None if cache_policy == "unsalted" else secrets.token_hex(16)
+
+    def salt_for(index):
+        return f"{run_salt}-{index}" if cache_policy == "isolated" else run_salt
+
     base = f"http://127.0.0.1:{args.port}"
     try:
         with urlopen(f"{base}/health", timeout=5):
             pass
     except OSError as exc:
-        parser.exit(1, f"vLLM health check failed at {base}: {exc}\n")
+        print(f"vLLM health check failed at {base}: {exc}", file=sys.stderr)
+        return 1
 
     print(f"{args.model}: {args.requests} requests drawn from {len(prompts)} unique prompts, "
           f"up to {args.concurrency} in flight, "
           f"max {args.max_tokens} output tokens per request, seed {args.seed}")
-    print("Prefix caching:", "unsalted (reuse allowed)" if run_salt is None else "unique salt per request")
+    print("Prefix caching:", cache_label, flush=True)
+    if warmup_prompt is not None:
+        print("Warmup: a separate prompt with a one-token output cap; excluded from measurements.",
+              flush=True)
+        try:
+            chat(base, args.model, warmup_prompt, 1, args.timeout, salt_for("warmup"),
+                 system_prompt=system_prompt)
+        except REQUEST_ERRORS as exc:
+            print(f"Warmup failed: {exc}", file=sys.stderr)
+            return 1
     before = scrape_metrics(base)
+    if verify_prefix_cache and any((name, None) not in before for name in COUNTERS[:2]):
+        print("Cannot verify prefix reuse: vLLM prefix-cache counters are missing.", file=sys.stderr)
+        return 1
     stop = threading.Event()
     samples = []
     server_samples = []
@@ -284,13 +319,13 @@ def main():
         with ThreadPoolExecutor(max_workers=args.concurrency) as pool:
             futures = {
                 pool.submit(chat, base, args.model, prompt, args.max_tokens, args.timeout,
-                            None if run_salt is None else f"{run_salt}-{index}"): index + 1
+                            salt_for(index), system_prompt=system_prompt): index + 1
                 for index, prompt in enumerate(selected)
             }
             for future in as_completed(futures):
                 try:
                     results.append(future.result())
-                except (OSError, ValueError, RuntimeError, HTTPException) as exc:
+                except REQUEST_ERRORS as exc:
                     errors.append((futures[future], str(exc)))
     finally:
         elapsed = time.perf_counter() - start
@@ -312,12 +347,16 @@ def main():
               f"({met_target}/{args.requests} requests met client end-to-end latency "
               f"<= {args.goodput_target_ms:g} ms)")
     print(f"Tokens: {input_tokens} prompt + {output_tokens} output; {capped} responses hit max-tokens")
+    if system_prompt is not None:
+        distribution("Output length", [r.output_tokens for r in results], "tokens")
+        print(f"Replies with at least 1,024 output tokens: "
+              f"{sum(r.output_tokens >= 1024 for r in results)}/{len(results)}")
     distribution("End-to-end latency", [r.latency * 1000 for r in results], "ms", include_p99=True)
     distribution("Time to first text (TTFT)", [r.ttft * 1000 for r in results if r.ttft is not None],
                  "ms", include_p99=True)
     distribution("Client TPOT estimate", [r.tpot * 1000 for r in results if r.tpot is not None],
                  "ms/token", include_p99=True)
-    report_server(before, after, server_samples, elapsed, len(results))
+    queries, hits = report_server(before, after, server_samples, elapsed, len(results))
     print(f"\nGPU {args.gpu}: {len(samples)} device-wide samples")
     for label, unit, column in (
         ("GPU utilization", "%", 0), ("Memory activity", "%", 1), ("VRAM used", "MiB", 2),
@@ -329,7 +368,30 @@ def main():
         print(f"Total VRAM: {totals[0]:.0f} MiB")
     for index, error in errors[:5]:
         print(f"Request {index} failed: {error}")
+    if verify_prefix_cache:
+        valid_counters = queries > 0 and 0 <= hits <= queries
+        if not valid_counters or (hits > 0) != (cache_policy == "shared"):
+            print("Prefix-cache verification failed: expected "
+                  f"{'nonzero' if cache_policy == 'shared' else 'zero'} hits "
+                  "with valid counters. Check server caching and other traffic.",
+                  file=sys.stderr)
+            return 1
     return int(bool(errors))
+
+
+def main():
+    parser = benchmark_parser(__doc__, requests=100, concurrency=30, max_tokens=128)
+    parser.add_argument("--prompts", type=Path, default=DEFAULT_PROMPTS)
+    parser.add_argument("--reuse-prefixes", action="store_true",
+                        help="omit cache_salt to allow shared/warm prefixes")
+    args = parser.parse_args()
+    try:
+        prompts = [line.strip() for line in args.prompts.read_text(encoding="utf-8").splitlines()
+                   if line.strip()]
+    except OSError as exc:
+        parser.error(str(exc))
+    validate_benchmark_args(parser, args, prompts)
+    return run_benchmark(args, prompts, cache_policy="unsalted" if args.reuse_prefixes else "isolated")
 
 
 if __name__ == "__main__":

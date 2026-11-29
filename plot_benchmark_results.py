@@ -241,8 +241,9 @@ def plot_kv_occupancy(experiments, destination):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--results-dir", type=Path, default=ROOT / "benchmark_results")
-    parser.add_argument("--output-dir", type=Path, default=ROOT / "benchmark_plots")
+    parser.add_argument("--results-dir", type=Path, default=ROOT / "benchmark_results" / "short_chats")
+    parser.add_argument("--output-dir", type=Path,
+                        default=ROOT / "benchmark_plots" / "short_chats" / "batching_scaling")
     args = parser.parse_args()
     try:
         experiments = load_experiments(args.results_dir)

@@ -4,7 +4,7 @@
 
 ## 1. Plain-English explanation
 
-**Prompt** (from [benchmark_prompts.txt](benchmark_prompts.txt)):
+**Prompt** (from [benchmark_prompts.txt](../../../benchmark_workloads/short_chats/benchmark_prompts.txt)):
 
 > Explain why the sky looks red at sunset in plain English.
 
@@ -22,7 +22,7 @@ So, the sky looks red at sunset because the sunlight has to travel through more 
 
 ## 2. Python coding
 
-**Prompt** (from [benchmark_prompts.txt](benchmark_prompts.txt)):
+**Prompt** (from [benchmark_prompts.txt](../../../benchmark_workloads/short_chats/benchmark_prompts.txt)):
 
 > Write a Python function that counts case-insensitive word frequencies.
 

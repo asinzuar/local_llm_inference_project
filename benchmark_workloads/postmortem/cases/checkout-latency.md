@@ -1,0 +1,8 @@
+Write the postmortem for the Checkout API latency incident. All timestamps are UTC on the same day. Use only this incident record.
+
+- Release log: at 14:02 a new checkout validation path was enabled for web checkout. Mobile checkout continued to use the old path. No further releases occurred during the incident.
+- Alerts: at 14:07, web checkout p95 latency exceeded its alert threshold. The dashboard showed a usual p95 of about 420 ms and a peak of 2.8 s during the incident. Mobile checkout p95 stayed within its usual range. The alert gives detection time, not the first slow request.
+- Database dashboard: the number of in-use connections in the checkout pool reached its configured limit at 14:09. Database CPU did not show a corresponding spike. The request trace sample shows longer time waiting for a connection on the new validation path. Query execution timings were not retained for these requests.
+- Operator notes: at 14:15 the on-call engineer disabled the new validation path. Connection use moved off its limit at 14:19. At 14:24 web checkout p95 returned to its usual range and remained there through the 14:40 review. The team did not restart the database or change pool size.
+- Impact assessment: the known symptom was slower web checkout. There is no reliable count of affected users, lost orders, or payment failures. Checkout latency was available by client type, but the traffic dashboard did not retain per-minute validation-path volume. Incident severity was not recorded.
+- Follow-up context: the pre-release test checked validation outcomes for representative carts but did not include a shared connection pool under concurrent web load. The team has not yet reproduced the slow path in a test environment.

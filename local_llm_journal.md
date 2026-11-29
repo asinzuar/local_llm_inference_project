@@ -87,7 +87,7 @@ Idle temperature was about **46 °C**. Memory activity measures how busy GPU mem
 
 ## 5. Concurrent chat load test
 
-Added [benchmark_vllm.py](benchmark_vllm.py) and [benchmark_prompts.txt](benchmark_prompts.txt). From PowerShell, `python benchmark_vllm.py` sends all 100 unique prompts in a reproducibly shuffled order (seed 42), keeping up to **30 requests in flight**. It streams replies to measure time to first nonempty text (TTFT), uses server-reported token counts, and samples the GPU with `nvidia-smi`. Thinking is disabled and each reply is capped at 128 tokens. Set `--requests` for a subset or `--seed` to change the order.
+Added [benchmark_vllm.py](benchmark_vllm.py) and [benchmark_prompts.txt](benchmark_workloads/short_chats/benchmark_prompts.txt). From PowerShell, `python benchmark_vllm.py` sends all 100 unique prompts in a reproducibly shuffled order (seed 42), keeping up to **30 requests in flight**. It streams replies to measure time to first nonempty text (TTFT), uses server-reported token counts, and samples the GPU with `nvidia-smi`. Thinking is disabled and each reply is capped at 128 tokens. Set `--requests` for a subset or `--seed` to change the order.
 
 **Cache control:** vLLM can reuse KV data for matching token prefix blocks, reducing prompt processing, even when the rest of a prompt differs. This does not cache the answer or skip generation. For the default benchmark, a unique `cache_salt` per request isolates prefixes without changing the prompt text or token count. `--reuse-prefixes` omits the salt to let vLLM reuse any matching prefixes; compare the hit counters rather than assuming an unsalted run is warm. Neither option resets CUDA or kernel caches.
 
