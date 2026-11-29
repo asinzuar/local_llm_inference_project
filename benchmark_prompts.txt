@@ -1,0 +1,100 @@
+Explain why the sky looks red at sunset in plain English.
+Draft a short email asking a neighbor to return a borrowed ladder.
+Give three ways a small apartment can stay cooler during a heat wave.
+Explain the difference between a compiler and an interpreter with examples.
+Write a dialogue between two astronauts who discover a strange footprint.
+Compare a bicycle and a folding scooter for a two-mile commute.
+Suggest a rainy-day itinerary for a family visiting a small town.
+Describe how an ordinary zipper works without using technical terms.
+Write a Python function that counts case-insensitive word frequencies.
+Explain what inflation does to the purchasing power of savings.
+Create a checklist for backing up photos before replacing a phone.
+Write a four-line poem about a lighthouse during a storm.
+How would you teach a child to estimate the height of a tree?
+Summarize the pros and cons of open-plan offices in balanced language.
+Suggest a simple vegetarian dinner using chickpeas and spinach.
+Explain the difference between a comet and an asteroid.
+Design a ten-minute icebreaker for a team meeting.
+Write a SQL query that finds customers who placed no orders.
+Give two examples of survivorship bias in everyday decisions.
+Describe the smell and sound of a busy train station at dawn.
+Explain why a cast-iron pan retains heat after the stove is turned off.
+Plan a beginner-friendly road trip with two rest stops and a picnic.
+Describe how a library could make its website easier to navigate.
+Turn this complaint into polite feedback: The instructions were confusing and the labels did not match the diagram.
+Explain how tides and waves differ, using one analogy.
+Suggest a quick way to organize a cluttered desk and keep it tidy.
+Write an outline for a three-minute talk about urban gardens.
+Explain how to spot a misleading chart without doing any calculations.
+Name useful questions to ask before adopting a pet.
+Describe two plausible reasons a sourdough loaf might turn out flat.
+Compare the privacy tradeoffs of storing family photos locally versus in the cloud.
+Invent a cooperative board game that uses only coins and a sheet of paper.
+Show how to convert 45 miles per hour to kilometers per hour.
+Explain packet switching using a postal-service analogy.
+Draft a checklist for getting a bicycle ready after winter storage.
+Write a short scene in which a character realizes they took the wrong suitcase.
+What makes a question suitable for a randomized controlled experiment?
+Compare glass and stainless steel food containers for meal prep.
+Explain why two people can hear the same sound at different loudness levels.
+Outline how a student could prepare for an oral exam in one week.
+Suggest a naming convention for a folder full of scanned receipts.
+Write a short museum label for a fictional ancient coin.
+Explain the difference between a keyboard shortcut and a macro.
+Suggest a low-cost way to celebrate a friend's birthday outdoors.
+Why can a shaded garden dry out more slowly than a garden in full sun?
+Describe a simple algorithm for scheduling rooms without double booking.
+Draft a clear sign asking visitors to keep a shared kitchen clean.
+Explain how a battery stores energy without calling it a fuel tank.
+Give an example of a difficult tradeoff in making a home accessible.
+Describe the roles of a conductor and a concertmaster in an orchestra.
+What is the difference between mean and median, and when is median useful?
+Write an upbeat introduction for a newsletter about a neighborhood event.
+Suggest practical ways to reduce noise in a small home office.
+Describe the water cycle from the point of view of one raindrop.
+Write pseudocode to merge two sorted lists of dates.
+List ways to evaluate whether an online tutorial is worth following.
+Explain how a mechanical clock keeps time.
+Suggest a weekly plan for learning basic conversational Spanish.
+Write a short book review for a fictional mystery set in a library.
+Explain how a public park can support both wildlife and recreation.
+Create a simple decision tree for picking a gift for a coworker.
+Compare a whiteboard and a shared document for group brainstorming.
+Give one clear example of positive feedback and one of negative feedback in nature.
+Describe how coffee aroma changes from grinding to brewing.
+Explain why large ships float even though steel sinks.
+Write a packing list for a one-night trip with uncertain weather.
+Suggest a way for roommates to split chores without a complicated spreadsheet.
+Explain what a database index does and mention one drawback.
+Write a friendly reminder about a volunteer cleanup on Saturday.
+Describe what would change in a city if all roundabouts disappeared.
+Explain how to estimate whether a used bookshelf will fit through a doorway.
+Suggest two simple milestones for a first month of piano practice.
+Give a software example where caching trades freshness for speed.
+Write a short scene set in a grocery store during a power outage.
+Explain the difference between a map's scale and its legend.
+Describe how to test whether two desk lamps give the same usable light.
+Write a sample agenda for a thirty-minute apartment association meeting.
+Explain how a camera's shutter speed affects a photo of a moving bird.
+Propose two ways a cafe could make its menus easier to read.
+Create a recipe outline for a fruit salad that travels well.
+Explain why correlation alone cannot establish causation, with an example.
+Write a first-person introduction for a character starting a new job at sea.
+Compare journaling in a plain text file with using a dedicated app.
+Describe how trees help make a street more comfortable in summer.
+Give a short example of a regular expression matching a US ZIP code.
+Explain what makes a bridge truss stiff compared with a rectangular frame.
+Suggest what to check when a houseplant's leaves turn yellow.
+Write a polite reply declining an invitation while leaving the door open.
+Explain why a route with more stops may arrive sooner than a direct route.
+Give an example of how to separate facts from opinions in a product review.
+Outline a workshop teaching beginners how to repair a torn jacket.
+Compare touchscreens and hardware buttons for a device used with gloves.
+Explain how a rainbow forms and why it appears curved.
+Write a quick plan for improving signage at a community sports event.
+Describe how to validate user-entered dates without confusing the user.
+Suggest a weekend project for making an apartment more energy efficient.
+Write three interesting interview questions for a local baker.
+Explain why a hot air balloon rises and how it descends.
+Show how to group a list of expenses by category in Python.
+Invent a one-paragraph story about a vending machine that dispenses advice.
