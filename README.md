@@ -13,7 +13,7 @@ Deploy and optimise an open-source LLM using batching, quantisation and efficien
 - Establish Baseline Performance (batch=1) with chosen model, configuration and workload - Measure throughput, latency and concurrent user performance.
 - Calculate the model memory budget from the published model details and compare with the real test stats to see if they match
 - Explore roofline model, across prefill and decode stages, with batch
-- Optimization Techniques to evaluate - Prefix Caching, Paged Attention, Continuous Batching, Chunked Prefill, Speculative Decoding
+- Optimization Techniques to evaluate - Prefix Caching, Paged Attention, Continuous Batching, Chunked Prefill
 - Compare performance on different application workloads (Basic chatbot vs batched structured data extraction) and what settings work best for which.
 
 ## Benchmark Files

@@ -558,50 +558,194 @@ Ranges span the three run-level statistics. Combined rates divide total counts b
 
 **Scope:** This measures a deliberately warmed prefix and a workload in which every request shares it. It does not measure the cost of a cold prefix, cache eviction under a mixed workload, or output correctness. **Next suggested step:** Design the chunked-prefill comparison with prefix reuse held fixed.
 
-### November 29, 2026 — Chunked prefill: 256-token control protocol
+### December 4, 2026 — Chunked prefill: 256-token control protocol
 
-**Question:** At eight server slots and eight clients, what latency and throughput does a 256-token scheduling budget deliver when every long prompt must be processed? The ~2,300-token formatted prompts exceed one scheduling step. A later matched run at a larger budget can test whether processing more prompt tokens at once reduces TTFT at the expense of streaming smoothness. This run alone does not measure the effect of changing the budget.
+**Question and hypothesis:** Establish a fresh control for measuring the effect of vLLM's `--max-num-batched-tokens` at four server slots and four concurrent clients. The roughly 2,300-token prompts exceed the 256-token scheduling budget, so their prefill work must be split across steps. A larger budget may shorten time to first text by processing more prompt tokens per step, but could change the gaps between output tokens. This run measures the 256-token configuration only.
 
-**Setup:** Create a separate 8K server with `--max-num-seqs 8 --max-num-batched-tokens 256` using the same cached Qwen3-4B-AWQ checkpoint, image, and GPU. Use all 32 cases, seed `42`, eight client requests in flight, and the 2,048-output-token cap. Block prefix reuse with unique request salts and verify zero hits. Run the same one-token warmup before each of three measured repetitions. The client refills slots as requests complete; it does not deliberately stagger prompt arrivals or time inter-chunk gaps on individual streams.
+**Fixed settings:** Start the existing `vllm-qwen3-4b-postmortem-8k` container with the cached `Qwen/Qwen3-4B-AWQ` checkpoint, vLLM `0.34.0`, FP16 compute, `--max-model-len 8192 --max-num-seqs 4 --max-num-batched-tokens 256 --gpu-memory-utilization 1.0`, and the RTX 4060 Laptop GPU. Run the same 32 postmortem cases three times (seed `42`, 2,048-output-token cap, temperature `0`, thinking disabled). Use unique salts so requests cannot reuse another request's prefix, and exclude the one-output-token warmup before each repetition. The client refills slots as requests finish; it does not deliberately stagger arrivals.
 
-**Checks:** Report client TTFT, end-to-end latency, TPOT, server queue/prefill/decode/ITL, throughput, token counts, failures, and cap hits. Check sampled active requests, cache occupancy, and preemptions: eight long sequences may exceed the available KV pool even if device-wide VRAM appears to have headroom. Do not use the earlier four-client runs as a causal comparison of prefill budget.
+**Measurements:** Verify matching prompt fingerprints and token counts, zero prefix hits, and whether KV-cache preemptions occur. Record client TTFT, end-to-end latency and TPOT, server prefill, queue and ITL, throughput, and sampled memory. Retain the startup cache allocation so a future budget change can be checked for memory differences.
 
-**Commands (PowerShell; launch through WSL):**
+```powershell
+docker start vllm-qwen3-4b-postmortem-8k
+# After /health and /v1/models confirm readiness, repeat three times:
+uv run --locked benchmark_postmortem.py --model Qwen/Qwen3-4B-AWQ --prefix-caching disabled --concurrency 4 --requests 32 --max-tokens 2048 --seed 42
+```
+
+### December 4, 2026 — Chunked prefill: 256-token control results
+
+**The four-slot, four-client control delivered 184.15 output tokens/s and 0.1359 requests/s.** All 96 requests completed, every reply generated at least 1,024 tokens, and there were no output-cap hits, prefix-cache hits, or KV-cache preemptions.
+
+The measured runs took place from 20:51 to 21:03 (UTC+05:30) on the same server process. The [environment record](benchmark_results/postmortem/2026-12-04-chunked-prefill-256/environment.txt) contains the launch and client commands, Docker image and model revision, and hashes of the code, lockfile, and prompt files. The [startup log](benchmark_results/postmortem/2026-12-04-chunked-prefill-256/server-startup-excerpt.txt) confirms chunked prefill was enabled with a 256-token budget and an automatic KV pool of **22,528 tokens (3.09 GiB)**.
+
+| Metric | [Run 1](benchmark_results/postmortem/2026-12-04-chunked-prefill-256/run-01.txt) | [Run 2](benchmark_results/postmortem/2026-12-04-chunked-prefill-256/run-02.txt) | [Run 3](benchmark_results/postmortem/2026-12-04-chunked-prefill-256/run-03.txt) |
+|---|---:|---:|---:|
+| Requests completed / failed | 32 / 0 | 32 / 0 | 32 / 0 |
+| Wall time (s) | 235.85 | 234.71 | 235.80 |
+| Prompt / output tokens | 73,482 / 43,468 | 73,482 / 43,275 | 73,482 / 43,336 |
+| Output tokens/s | 184.3 | 184.4 | 183.8 |
+| Output length, p50 / max (tokens) | 1,354 / 1,656 | 1,350 / 1,543 | 1,344 / 1,656 |
+| Client TTFT, p50 / p95 / p99 (s) | 0.941 / 2.381 / 3.185 | 0.944 / 2.376 / 3.161 | 0.940 / 2.387 / 3.183 |
+| Client end-to-end, p50 / p95 / p99 (s) | 28.89 / 34.51 / 36.21 | 28.65 / 32.64 / 34.06 | 28.39 / 34.68 / 36.25 |
+| Estimated client TPOT, p50 / p95 / p99 (ms/token) | 20.7 / 21.3 / 21.6 | 20.7 / 21.5 / 21.6 | 20.8 / 21.3 / 21.7 |
+| Server mean queue / prefill (ms) | 160.66 / 913.06 | 169.49 / 912.34 | 127.12 / 908.97 |
+| Server mean decode (s) / ITL (ms) | 27.96 / 20.60 | 27.81 / 20.58 | 27.93 / 20.64 |
+| Prefix hits / queried tokens | 0 / 73,482 | 0 / 73,482 | 0 / 73,482 |
+| Peak sampled active / waiting requests | 4 / 3 | 4 / 3 | 4 / 3 |
+| Peak sampled KV occupancy / preemptions | 64.1% / 0 | 64.1% / 0 | 63.5% / 0 |
+| Peak sampled device-wide VRAM (MiB) | 6,029 | 6,029 | 6,029 |
+
+**Repeatability and scope:** Combined rates use 130,079 output tokens and 96 completions over 706.36 s. Prompt fingerprints and counts matched, and client and server token totals agreed. The median of the run medians was **0.941 s** for TTFT and **28.65 s** end to end. These are run-level percentiles: with 32 requests, p99 is the run maximum. Whole-reply TPOT and server ITL do not specifically measure what happens to an individual stream when a new prompt is admitted.
+
+**Memory and next step:** Peak KV occupancy stayed below 65% with zero preemptions. The new startup reserved more KV capacity than the November 29 prefix-caching control (22,528 vs 18,432 tokens), despite the same explicit flags. A larger-budget comparison should use this December 4 control and check its actual cache allocation and preemption counts rather than assuming the automatic pool stays fixed. The four-slot server was left running after the control.
+
+### December 4, 2026 — Chunked prefill: 512-token comparison protocol
+
+**Hypothesis:** Doubling the per-step scheduling budget from 256 to 512 tokens may reduce server prefill time and client TTFT. Larger prefill chunks may also change token gaps for replies already streaming. The ~2,300-token prompts are still too long for one step at 512, so this is a budget comparison with chunked prefill enabled in both cases.
+
+**Single intended change:** Use the [December 4 control](#december-4-2026--chunked-prefill-256-token-control-results) and change only `--max-num-batched-tokens` on the server. Keep the four server slots, four clients, 8K context, checkpoint, image, 32 seed-42 cases, 2,048-output-token cap, disabled prefix reuse, and unmeasured one-token warmup. Run three repetitions. Record the new server's actual KV-cache allocation, then check cache occupancy, preemptions, prompt and output counts, cap hits, and failures before comparing TTFT, prefill, token timing, and throughput.
 
 ```powershell
 docker stop vllm-qwen3-4b-postmortem-8k
-wsl -d Ubuntu-26.04 -e docker run -d --pull=never --name vllm-qwen3-4b-postmortem-8k-batch8 --gpus all `
+wsl -d Ubuntu-26.04 -e docker run -d --pull=never --name vllm-qwen3-4b-postmortem-8k-budget512 --gpus all `
     -v '/home/rahul/.cache/huggingface:/root/.cache/huggingface' --env HF_HUB_OFFLINE=1 `
     -p 127.0.0.1:8000:8000 --ipc=host vllm/vllm:v0.34.0 `
-    --model Qwen/Qwen3-4B-AWQ --dtype float16 --max-model-len 8192 --max-num-seqs 8 `
-    --max-num-batched-tokens 256 --gpu-memory-utilization 1.0
-# Once the 8K server is ready, repeat the measured command three times:
-uv run --locked benchmark_postmortem.py --model Qwen/Qwen3-4B-AWQ --prefix-caching disabled --concurrency 8 --requests 32 --max-tokens 2048 --seed 42
+    --model Qwen/Qwen3-4B-AWQ --dtype float16 --max-model-len 8192 --max-num-seqs 4 `
+    --max-num-batched-tokens 512 --gpu-memory-utilization 1.0
+# After /health and /v1/models confirm readiness, repeat three times:
+uv run --locked benchmark_postmortem.py --model Qwen/Qwen3-4B-AWQ --prefix-caching disabled --concurrency 4 --requests 32 --max-tokens 2048 --seed 42
 ```
 
-### November 30, 2026 — Chunked prefill: 256-token control results
+### December 4, 2026 — Chunked prefill: 512-token comparison results
 
-**The eight-slot, eight-client control delivered 206.21 output tokens/s and 0.1534 requests/s.** All 96 requests completed, but the KV cache filled in every run and vLLM recorded **46 preemption events** in total.
+**Doubling the token budget reduced median time to first text by 11% and mean server prefill time by 10%, with no material change in output throughput or mean server inter-token latency.**
 
-The server was launched just before midnight; the measured runs took place from 00:00 to 00:11 (UTC+05:30) on November 30. The [environment record](benchmark_results/postmortem/2026-11-29-chunked-prefill-256/environment.txt) contains the launch and client commands, exact image and checkpoint, and workload hashes. The [startup log](benchmark_results/postmortem/2026-11-29-chunked-prefill-256/server-startup-excerpt.txt) confirms chunked prefill was enabled at 256 tokens and the reserved KV pool held **17,920 tokens (2.46 GiB)**.
+The measured runs took place from 21:12 to 21:24 (UTC+05:30). The [environment record](benchmark_results/postmortem/2026-12-04-chunked-prefill-512/environment.txt) records both commands and the matching image, checkpoint, client, lockfile, and prompt hashes. The explicit server flags matched except for the token budget. Raw 512-token logs: [run 1](benchmark_results/postmortem/2026-12-04-chunked-prefill-512/run-01.txt), [run 2](benchmark_results/postmortem/2026-12-04-chunked-prefill-512/run-02.txt), and [run 3](benchmark_results/postmortem/2026-12-04-chunked-prefill-512/run-03.txt).
 
-| Metric | [Run 1](benchmark_results/postmortem/2026-11-29-chunked-prefill-256/run-01.txt) | [Run 2](benchmark_results/postmortem/2026-11-29-chunked-prefill-256/run-02.txt) | [Run 3](benchmark_results/postmortem/2026-11-29-chunked-prefill-256/run-03.txt) |
+| Metric | 256-token control | 512-token budget |
+|---|---:|---:|
+| Requests completed / failed, all runs | 96 / 0 | 96 / 0 |
+| Prompt tokens, each run | 73,482 | 73,482 |
+| Output tokens, all runs | 130,079 | 128,346 |
+| Replies with at least 1,024 output tokens / cap hits, all runs | 96 / 0 | 96 / 0 |
+| Wall time per run (s) | 234.71–235.85 | 231.57–233.83 |
+| Output tokens/s, combined | 184.15 | 184.13 |
+| Requests/s, combined | 0.1359 | 0.1377 |
+| Client TTFT, p50 / p95 / p99 (s) | 0.940–0.944 / 2.376–2.387 / 3.161–3.185 | 0.833–0.840 / 2.251–2.267 / 2.942–2.974 |
+| Client end-to-end, p50 / p95 / p99 (s) | 28.39–28.89 / 32.64–34.68 / 34.06–36.25 | 27.90–28.38 / 33.20–33.82 / 33.95–36.06 |
+| Estimated client TPOT, p50 (ms/token) | 20.7–20.8 | 20.7 |
+| Server mean queue / prefill (ms) | 127.12–169.49 / 908.97–913.06 | 97.86–109.91 / 820.01–820.30 |
+| Server mean decode (s) / ITL (ms) | 27.81–27.96 / 20.58–20.64 | 27.40–27.64 / 20.59–20.60 |
+| Prefix hits / queried tokens, each run | 0 / 73,482 | 0 / 73,482 |
+| Final reserved KV capacity | 22,528 tokens (3.09 GiB) | 17,920 tokens (2.46 GiB) |
+| Peak sampled KV occupancy | 64.1% | 79.9% |
+| KV-cache preemptions, each run | 0 | 0 |
+| Peak sampled device-wide VRAM (MiB) | 6,029 | 5,419 |
+
+Combined rates divide total counts by summed wall time (706.36 s vs 697.04 s). Ranges span the three runs; the headline TTFT comparison uses the median of the three run medians (**941 ms vs 833 ms**). Mean prefill averaged **911 ms vs 820 ms**. Total output at 512 was **1.33% lower**, so the small requests/s and end-to-end improvements are not evidence of faster token generation. Mean server ITL stayed about **20.6 ms**. The aggregate timing cannot rule out individual streaming stalls when a new prompt is admitted.
+
+**Memory trade-off:** The [512-token startup log](benchmark_results/postmortem/2026-12-04-chunked-prefill-512/server-startup-excerpt.txt) reports 0.72 GiB set aside for transient activations, versus 0.09 GiB in the control. The allocator reserved a smaller KV pool on the new start, so occupancy rose even though peak device-wide VRAM fell. Neither pool filled and neither configuration preempted requests. This compares the two budgets with vLLM's automatic allocation, not with cache size fixed independently.
+
+The 512-token server was left running after this comparison.
+
+### December 4, 2026 — Chunked prefill: 1,024-token comparison protocol
+
+**Question and hypothesis:** Does raising the scheduling budget from 512 to 1,024 tokens reduce prefill time and client TTFT further, or does the improvement level off? At 512 the median TTFT improved without a material throughput change. With replies still around 1,300 tokens, I expect any gain to be clearer in TTFT than in whole-run throughput. Larger steps could also change server token gaps or available KV capacity.
+
+**Single intended change:** Set `--max-num-batched-tokens 1024`. Keep the same server image and checkpoint, four server slots, 8K context, four clients, disabled prefix reuse, 32 seed-42 cases, 2,048-output-token cap, and one unmeasured one-token warmup per run. Repeat three times. Compare against both [256](#december-4-2026--chunked-prefill-256-token-control-results) and [512](#december-4-2026--chunked-prefill-512-token-comparison-results). Verify token counts, cap hits, failures, KV capacity and preemptions before interpreting timing. This is still chunked prefill: the full prompts exceed 1,024 tokens.
+
+```powershell
+docker stop vllm-qwen3-4b-postmortem-8k-budget512
+wsl -d Ubuntu-26.04 -e docker run -d --pull=never --name vllm-qwen3-4b-postmortem-8k-budget1024 --gpus all `
+    -v '/home/rahul/.cache/huggingface:/root/.cache/huggingface' --env HF_HUB_OFFLINE=1 `
+    -p 127.0.0.1:8000:8000 --ipc=host vllm/vllm:v0.34.0 `
+    --model Qwen/Qwen3-4B-AWQ --dtype float16 --max-model-len 8192 --max-num-seqs 4 `
+    --max-num-batched-tokens 1024 --gpu-memory-utilization 1.0
+# After /health and /v1/models confirm readiness, repeat three times:
+uv run --locked benchmark_postmortem.py --model Qwen/Qwen3-4B-AWQ --prefix-caching disabled --concurrency 4 --requests 32 --max-tokens 2048 --seed 42
+```
+
+### December 4, 2026 — Chunked prefill: 1,024-token comparison results
+
+**At 1,024 tokens, median time to first text fell to 798 ms: 4.3% below 512 and 15.2% below 256.** The extra improvement in mean server prefill time was only 9 ms versus 512, and output throughput and mean server inter-token latency stayed essentially flat across all three settings.
+
+The measured runs took place from 21:33 to 21:45 (UTC+05:30). The [environment record](benchmark_results/postmortem/2026-12-04-chunked-prefill-1024/environment.txt) contains the launch and client commands and the verified image, checkpoint, and file hashes. Raw 1,024-token logs: [run 1](benchmark_results/postmortem/2026-12-04-chunked-prefill-1024/run-01.txt), [run 2](benchmark_results/postmortem/2026-12-04-chunked-prefill-1024/run-02.txt), and [run 3](benchmark_results/postmortem/2026-12-04-chunked-prefill-1024/run-03.txt).
+
+| Metric | 256 tokens | 512 tokens | 1,024 tokens |
+|---|---:|---:|---:|
+| Requests completed / failed, all runs | 96 / 0 | 96 / 0 | 96 / 0 |
+| Prompt tokens, each run | 73,482 | 73,482 | 73,482 |
+| Output tokens, all runs | 130,079 | 128,346 | 129,606 |
+| Wall time per run (s) | 234.71–235.85 | 231.57–233.83 | 234.07–235.61 |
+| Output tokens/s, combined | 184.15 | 184.13 | 183.83 |
+| Requests/s, combined | 0.1359 | 0.1377 | 0.1362 |
+| Client TTFT, p50 / p95 / p99 (s) | 0.940–0.944 / 2.376–2.387 / 3.161–3.185 | 0.833–0.840 / 2.251–2.267 / 2.942–2.974 | 0.798 / 2.185–2.193 / 2.859–2.872 |
+| Client end-to-end, p50 / p95 / p99 (s) | 28.39–28.89 / 32.64–34.68 / 34.06–36.25 | 27.90–28.38 / 33.20–33.82 / 33.95–36.06 | 28.47–28.87 / 32.80–33.99 / 35.98–38.50 |
+| Estimated client TPOT, p50 (ms/token) | 20.7–20.8 | 20.7 | 20.7–20.8 |
+| Server mean prefill (ms) | 908.97–913.06 | 820.01–820.30 | 810.44–811.90 |
+| Server mean queue (ms) | 127.12–169.49 | 97.86–109.91 | 57.94–83.77 |
+| Server mean decode (s) / ITL (ms) | 27.81–27.96 / 20.58–20.64 | 27.40–27.64 / 20.59–20.60 | 27.72–27.90 / 20.58–20.64 |
+| Prefix hits / queried tokens, each run | 0 / 73,482 | 0 / 73,482 | 0 / 73,482 |
+| Reserved KV capacity / peak sampled occupancy | 22,528 / 64.1% | 17,920 / 79.9% | 17,920 / 80.6% |
+| KV-cache preemptions, each run | 0 | 0 | 0 |
+| Peak sampled device-wide VRAM (MiB) | 6,029 | 5,419 | 5,481 |
+
+Ranges span run-level statistics; headline TTFT values are the medians of the three run medians. All nine runs had the same workload fingerprint, no cap hits, and every reply generated at least 1,024 tokens. The 1,024-token results account for 129,606 output tokens over 705.03 measured seconds. Total output at 1,024 was about 1% higher than at 512, so the small end-to-end difference is not a clean measure of decode cost. With 32 requests per run, p99 equals the maximum.
+
+**Interpretation:** The larger step budget improved responsiveness, with diminishing returns: median TTFT improved by **108 ms** from 256 to 512 and by **36 ms** from 512 to 1,024. The second step changed mean prefill much less (**820 to 811 ms**); measured queue time also fell. The [1,024-token startup log](benchmark_results/postmortem/2026-12-04-chunked-prefill-1024/server-startup-excerpt.txt) shows the same 17,920-token reserved KV pool as at 512 (2.46 GiB), with no observed preemptions. Of the settings tested, 1,024 gave the fastest first text for this workload, but did not make long replies stream faster on average. These runs do not isolate short stalls on individual streams.
+
+The 1,024-token server was left running. No smaller-budget or unchunked-prefill runs were started.
+
+### December 4, 2026 — Postmortem comparison plots
+
+- [Prefix caching](benchmark_plots/postmortem/prefix_caching/): eight figures from the six matched November 29 runs, with prefix reuse disabled versus warmed and enabled at a fixed 256-token budget.
+- [Chunked prefill](benchmark_plots/postmortem/chunked_prefill/): seven figures from the nine December 4 runs at 256, 512, and 1,024 tokens per scheduling step, with prefix reuse disabled throughout.
+
+Both sets show TTFT, end-to-end latency, estimated TPOT, server ITL, throughput, KV occupancy, and server prefill and queue time. The prefix-caching set also shows the hit rate. Client percentiles are summaries of the run-level statistics, not pooled, and whiskers show the observed range across the three repetitions. The plots use only the selected isolated comparisons, not the combined-settings baseline.
+
+Regenerate both sets with `uv run --locked plot_postmortem_results.py` in PowerShell. No benchmarks were rerun.
+
+## 9. Workload Optimisation
+
+The earlier experiments changed one serving setting at a time or explored scaling. This phase combines the techniques on a specific application workload and measures the trade-off between throughput and user-facing latency. Each workload needs its own reference configuration; the earlier short-chat and isolated postmortem controls remain separate.
+
+### December 4, 2026 — Postmortem combined-settings baseline protocol
+
+**Question:** What performance does the postmortem application achieve with continuous batching, warmed prefix reuse, and chunked prefill working together on the RTX 4060 Laptop GPU? This is the starting reference for tuning the combined settings, not a claim that the configuration is already optimal.
+
+**Configuration:** Use `Qwen/Qwen3-4B-AWQ` on vLLM `0.34.0` with its paged KV cache and 8,192-token context. Restart the existing four-slot container at `--max-num-batched-tokens 256` and send up to four concurrent client requests. Keep all 32 postmortem cases, seed `42`, the 2,048-output-token cap, temperature `0`, and thinking disabled. Enable prefix reuse with the client's one-token, unmeasured warmup and a fresh shared salt per repetition. Confirm the startup budget, reserved KV pool, and measured prefix hits. No goodput target is set.
+
+**Measurements:** Run three repetitions and record throughput, TTFT, end-to-end latency, TPOT and server ITL, server prefill and queue time, output lengths, failures, cap hits, and cache occupancy and preemptions. Use the actual token counts and run-to-run spread when comparing future configurations.
+
+```powershell
+docker stop vllm-qwen3-4b-postmortem-8k-budget1024
+docker start vllm-qwen3-4b-postmortem-8k
+# After /health and /v1/models confirm readiness, repeat three times:
+uv run --locked benchmark_postmortem.py --model Qwen/Qwen3-4B-AWQ --prefix-caching enabled --concurrency 4 --requests 32 --max-tokens 2048 --seed 42
+```
+
+### December 4, 2026 — Official postmortem combined-settings baseline
+
+**The combined-settings baseline delivered 218.60 output tokens/s and 0.1628 requests/s.** Median time to first text was **195 ms** and median end-to-end latency was **23.96 s**. All 96 requests completed, every reply reached at least 1,024 output tokens, and none hit the output cap.
+
+The measured runs took place from 21:58 to 22:08 (UTC+05:30). The [environment record](benchmark_results/postmortem/2026-12-04-workload-optimization-baseline/environment.txt) records the exact commands and matching postmortem inputs. The [startup log](benchmark_results/postmortem/2026-12-04-workload-optimization-baseline/server-startup-excerpt.txt) confirms chunked prefill at 256 tokens and the reserved **22,528-token KV pool (3.09 GiB)**. The server process stayed unchanged during the repetitions.
+
+| Metric | [Run 1](benchmark_results/postmortem/2026-12-04-workload-optimization-baseline/run-01.txt) | [Run 2](benchmark_results/postmortem/2026-12-04-workload-optimization-baseline/run-02.txt) | [Run 3](benchmark_results/postmortem/2026-12-04-workload-optimization-baseline/run-03.txt) |
 |---|---:|---:|---:|
 | Requests completed / failed | 32 / 0 | 32 / 0 | 32 / 0 |
-| Wall time (s) | 207.71 | 209.90 | 208.38 |
-| Prompt / output tokens | 73,482 / 42,869 | 73,482 / 42,934 | 73,482 / 43,283 |
-| Output tokens/s | 206.4 | 204.5 | 207.7 |
-| Replies with at least 1,024 output tokens / cap hits | 32 / 0 | 32 / 0 | 32 / 0 |
-| Client TTFT, p50 / p95 / p99 (s) | 6.90 / 29.75 / 37.92 | 11.80 / 24.72 / 37.92 | 8.95 / 29.99 / 38.10 |
-| Client end-to-end, p50 / p95 / p99 (s) | 46.11 / 66.51 / 71.71 | 48.22 / 64.00 / 75.30 | 48.51 / 66.27 / 70.85 |
-| Estimated client TPOT, p50 / p95 / p99 (ms/token) | 26.2 / 40.5 / 43.3 | 26.3 / 38.0 / 46.1 | 25.8 / 38.3 / 47.1 |
-| Server mean queue / prefill (s) | 10.87 / 1.03 | 10.69 / 1.38 | 10.83 / 1.04 |
-| Server mean decode (s) / ITL (ms) | 36.60 / 27.34 | 36.82 / 27.46 | 37.07 / 27.43 |
-| Prefix hits / queried tokens | 0 / 73,482 | 0 / 73,482 | 0 / 73,482 |
-| Peak sampled active / waiting requests | 7 / 7 | 7 / 7 | 7 / 7 |
-| Peak sampled KV occupancy / preemption events | 100% / 13 | 100% / 21 | 100% / 12 |
-| Peak sampled device-wide VRAM (MiB) | 5,433 | 5,433 | 5,433 |
+| Wall time (s) | 197.14 | 195.72 | 197.00 |
+| Prompt / output tokens | 73,482 / 42,864 | 73,482 / 42,727 | 73,482 / 43,354 |
+| Output tokens/s | 217.4 | 218.3 | 220.1 |
+| Output length, p50 / max (tokens) | 1,357 / 1,655 | 1,320 / 1,655 | 1,347 / 1,655 |
+| Client TTFT, p50 / p95 / p99 (ms) | 197.6 / 461.1 / 569.9 | 195.0 / 393.6 / 532.3 | 194.8 / 393.9 / 530.8 |
+| Client end-to-end latency, p50 / p95 / p99 (s) | 23.96 / 28.19 / 29.76 | 23.77 / 26.36 / 29.96 | 24.35 / 29.06 / 29.88 |
+| Estimated client TPOT, p50 / p95 / p99 (ms/token) | 17.8 / 18.0 / 18.1 | 17.8 / 17.9 / 18.0 | 17.8 / 18.0 / 18.0 |
+| Server mean queue / prefill (ms) | 3.90 / 172.41 | 7.10 / 172.83 | 7.32 / 177.24 |
+| Server mean decode (s) / ITL (ms) | 23.77 / 17.76 | 23.70 / 17.76 | 24.06 / 17.77 |
+| Prefix hits / queried tokens | 63,488 / 73,482 | 63,488 / 73,482 | 63,488 / 73,482 |
+| Peak sampled KV occupancy / preemptions | 37.6% / 0 | 37.6% / 0 | 37.6% / 0 |
+| Peak sampled device-wide VRAM (MiB) | 6,029 | 6,029 | 6,029 |
 
-**Interpretation:** The client and server counts matched and prefix reuse stayed off. The combined rate uses 129,086 output tokens over 625.99 s. Median TTFT varied much more than throughput; the median of the three run medians was 8.95 s. Mean server queue time was roughly 10.8 s per request, much longer than mean prefill time. Although eight slots were configured, the sampled running count averaged 5.3–5.4 and peaked at seven. The reserved cache filled while device-wide VRAM peaked at only **66.4%**; spare device memory did not translate into available KV blocks under this configuration.
+Combined rates use 128,945 output tokens and 96 completions over 589.86 measured seconds. The headline latencies are medians of the run medians; p99 is the maximum within each group of 32. Prompt fingerprints and counts matched, and client and server token totals agreed. The warmed prefix covered **86.4%** of prompt tokens in every run. Mean prefill was about **174 ms**, while decode still took roughly **24 s**. This baseline describes the warmed postmortem workload, not cold-cache traffic or maximum achievable throughput.
 
-**Scope and next step:** This is a valid control for changing the token budget at **8 slots / 8 clients**, but it includes cache pressure and queueing. If the wider-budget run changes either, it will not isolate the effect of chunk size on streaming. For a cleaner demonstration, use a workload that fits the KV pool and deliberately overlap incoming prompts with ongoing replies. The eight-slot server was left running; no wider-budget runs were started.
+This is the reference for the next postmortem tuning comparison. The four-slot, 256-token server was left running.

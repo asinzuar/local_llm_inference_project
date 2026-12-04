@@ -27,6 +27,7 @@ PERCENTILES = (
     ("p99", "#B44900", "D", ":"),
 )
 CONTEXT = "Qwen3-4B-AWQ on RTX 4060 Laptop GPU · 100 short-chat requests per run"
+X_LABEL = "Server slots / max client requests in flight (1 / 4 is the baseline)"
 
 
 @dataclass(frozen=True)
@@ -38,12 +39,15 @@ class Run:
     output_tokens: int
     cap_hits: int
     prefix_hits: int
+    prefix_queries: int
     output_cap: int
     seed: int
     ttft: tuple[float, float, float]
     end_to_end: tuple[float, float, float]
     tpot: tuple[float, float, float]
     itl: float
+    prefill_ms: float
+    queue_ms: float
     kv_mean: float
     kv_peak: float
 
@@ -96,15 +100,22 @@ def parse_run(path):
     prompt_tokens, output_tokens, cap_hits = map(int, field(
         r"^Tokens: (\d+) prompt \+ (\d+) output; (\d+) responses hit max-tokens$"
     ))
-    prefix_hits, = field(r"^  Prefix cache: (\d+) hit / \d+ queried tokens")
+    prefix_hits, prefix_queries = map(int, field(r"^  Prefix cache: (\d+) hit / (\d+) queried tokens"))
     itl, = field(rf"^  Inter-token: mean ({NUMBER}) ms,")
+    prefill, = field(rf"^  Prefill: mean ({NUMBER}) ms,")
+    queue, = field(rf"^  Queue: mean ({NUMBER}) ms,")
     kv_mean, kv_peak = map(float, field(
         rf"^    KV cache occupied: mean ({NUMBER}), peak ({NUMBER}) %$"
     ))
     return Run(concurrency, requests, float(seconds), prompt_tokens, output_tokens, cap_hits,
-               int(prefix_hits), output_cap, seed, percentiles("Time to first text (TTFT)", "ms"),
+               prefix_hits, prefix_queries, output_cap, seed, percentiles("Time to first text (TTFT)", "ms"),
                percentiles("End-to-end latency", "ms"), percentiles("Client TPOT estimate", "ms/token"),
-               float(itl), kv_mean, kv_peak)
+               float(itl), float(prefill), float(queue), kv_mean, kv_peak)
+
+
+def read_kv_capacity(startup):
+    slots, = read_field(startup.read_text(encoding="utf-8-sig"), r"GPU KV cache size: ([\d,]+) tokens", startup)
+    return int(slots.replace(",", ""))
 
 
 def load_experiments(results_dir):
@@ -116,23 +127,19 @@ def load_experiments(results_dir):
             raise ValueError(f"{path}: no measured run logs found")
         if any(run.concurrency != runs[0].concurrency for run in runs):
             raise ValueError(f"{path}: client concurrency changed between repetitions")
-        startup = path / "server-startup-excerpt.txt"
-        cache_slots, = read_field(startup.read_text(encoding="utf-8-sig"),
-                                  r"GPU KV cache size: ([\d,]+) tokens", startup)
-        experiments.append(Experiment(slots, int(cache_slots.replace(",", "")), runs))
+        experiments.append(Experiment(slots, read_kv_capacity(path / "server-startup-excerpt.txt"), runs))
     control = experiments[0].runs[0].workload
     if any(run.workload != control for experiment in experiments for run in experiment.runs):
         raise ValueError("The selected runs differ in workload, token counts, cap hits, or cache hits")
     return experiments
 
 
-def make_figure(title, labels, note, panels=1):
+def make_figure(title, labels, note, panels=1, *, subtitle=CONTEXT, xlabel=X_LABEL):
     fig, axes = plt.subplots(1, panels, figsize=(10.5, 5.2), squeeze=False)
     fig.subplots_adjust(left=0.10, right=0.96, top=0.79, bottom=0.24, wspace=0.38)
     fig.suptitle(title, x=0.10, y=0.97, ha="left", fontsize=21, fontweight="bold")
-    fig.text(0.10, 0.865, CONTEXT, color="#42546B")
-    fig.supxlabel("Server slots / max client requests in flight (1 / 4 is the baseline)",
-                 y=0.102, fontsize=11)
+    fig.text(0.10, 0.865, subtitle, color="#42546B")
+    fig.supxlabel(xlabel, y=0.102, fontsize=11)
     fig.text(0.10, 0.032, note, fontsize=9, color="#42546B")
     for ax in axes[0]:
         ax.set_xticks(range(len(labels)), labels)
@@ -161,16 +168,21 @@ def save(fig, filename):
     plt.close(fig)
 
 
-def plot_percentiles(experiments, destination, title, attribute, unit, scale=1, log=False):
+def plot_percentiles(experiments, destination, title, attribute, unit, scale=1, log=False,
+                     *, annotate_median=False, legend_above=False, **figure_options):
     fig, (ax,) = make_figure(
         title, [experiment.label for experiment in experiments],
         "Points: median of the run-level percentiles. Whiskers: min–max across runs. "
         "Percentiles are not pooled.",
+        **figure_options,
     )
     for index, (label, color, marker, style) in enumerate(PERCENTILES):
         rows = [[getattr(run, attribute)[index] * scale for run in experiment.runs]
                 for experiment in experiments]
-        draw_series(ax, rows, color, marker, style, label, offset=(index - 1) * 0.045)
+        offset = (index - 1) * 0.045
+        centers = draw_series(ax, rows, color, marker, style, label, offset=offset)
+        if index == 0 and annotate_median:
+            annotate_values(ax, centers, ",.1f", offset=offset)
     ax.set_ylabel(unit)
     if log:
         ax.set_yscale("log")
@@ -178,20 +190,24 @@ def plot_percentiles(experiments, destination, title, attribute, unit, scale=1, 
         ax.yaxis.set_major_formatter(matplotlib.ticker.StrMethodFormatter("{x:,.0f}"))
     else:
         ax.set_ylim(bottom=0)
-    ax.legend(loc="upper center", ncols=3, frameon=False)
+    if legend_above:
+        ax.legend(loc="lower center", bbox_to_anchor=(0.5, 1), ncols=3, frameon=False)
+    else:
+        ax.legend(loc="upper center", ncols=3, frameon=False)
     save(fig, destination)
 
 
-def annotate_values(ax, values, style):
+def annotate_values(ax, values, style, *, offset=0, lift=8):
     for x, value in enumerate(values):
-        ax.annotate(format(value, style), (x, value), xytext=(0, 8),
+        ax.annotate(format(value, style), (x + offset, value), xytext=(0, lift),
                     textcoords="offset points", ha="center", fontsize=9)
 
 
-def plot_server_itl(experiments, destination):
+def plot_server_itl(experiments, destination, **figure_options):
     fig, (ax,) = make_figure(
         "Server inter-token latency (ITL)", [experiment.label for experiment in experiments],
         "Points: median of vLLM’s mean inter-token gap per run. Whiskers: min–max across runs.",
+        **figure_options,
     )
     values = draw_series(ax, [[r.itl for r in e.runs] for e in experiments], "#0072B2")
     annotate_values(ax, values, ".2f")
@@ -200,15 +216,16 @@ def plot_server_itl(experiments, destination):
     save(fig, destination)
 
 
-def plot_throughput(experiments, destination):
+def plot_throughput(experiments, destination, *, value_formats=(",.0f", ".2f"), **figure_options):
     fig, axes = make_figure(
         "Whole-run throughput", [experiment.label for experiment in experiments],
         "Points: total count ÷ summed logged wall time. Whiskers: min–max of individual run rates.",
         panels=2,
+        **figure_options,
     )
     for ax, attribute, unit, color, style in zip(
         axes, ("output_tokens", "requests"), ("Output tokens/s", "Successful requests/s"),
-        ("#0072B2", "#00856B"), (",.0f", ".2f"), strict=True,
+        ("#0072B2", "#00856B"), value_formats, strict=True,
     ):
         rows = [[getattr(r, attribute) / r.seconds for r in e.runs] for e in experiments]
         combined = [sum(getattr(r, attribute) for r in e.runs) / sum(r.seconds for r in e.runs)
@@ -220,10 +237,11 @@ def plot_throughput(experiments, destination):
     save(fig, destination)
 
 
-def plot_kv_occupancy(experiments, destination):
+def plot_kv_occupancy(experiments, destination, **figure_options):
     fig, (ax,) = make_figure(
         "KV-cache occupancy", [f"{e.label}\n{e.cache_slots:,} KV slots" for e in experiments],
         "Mean: median of run means. Peak: highest sample across runs. Whiskers: run-level min–max.",
+        **figure_options,
     )
     draw_series(ax, [[r.kv_mean for r in e.runs] for e in experiments],
                 "#0072B2", label="Sampled mean")
