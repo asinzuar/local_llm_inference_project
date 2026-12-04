@@ -1,0 +1,333 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="An analytical GPU roofline and measured serving results for Qwen3-4B-AWQ on the RTX 4060 Laptop GPU.">
+  <title>Roofline analysis — High-performance LLM inference and serving</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --paper: #f5f6f2;
+      --white: #fff;
+      --ink: #172a33;
+      --muted: #4a5e66;
+      --line: #d7e0df;
+      --blue: #1b5794;
+      --teal: #087267;
+      --rust: #ab471b;
+      --purple: #6a4691;
+    }
+
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--paper);
+      color: var(--ink);
+      font: 16px/1.58 system-ui, sans-serif;
+    }
+    main { max-width: 1330px; margin: auto; padding: 38px clamp(16px, 4vw, 52px) 48px; }
+    header { border-top: 5px solid var(--teal); padding-top: 25px; }
+    h1, h2, h3, p, figure { margin: 0; }
+    h1 {
+      max-width: 20ch;
+      font: 700 clamp(36px, 5.8vw, 68px)/1.02 Georgia, serif;
+      letter-spacing: -.035em;
+      margin: 8px 0 14px;
+    }
+    h2 { font: 700 clamp(24px, 3.2vw, 34px)/1.2 Georgia, serif; margin-bottom: 12px; }
+    h3 { font-size: 1.05rem; line-height: 1.3; margin-bottom: 7px; }
+    .eyebrow {
+      color: var(--teal);
+      font-size: .73rem;
+      font-weight: 750;
+      letter-spacing: .11em;
+      text-transform: uppercase;
+    }
+    .lede { max-width: 77ch; font-size: 1.1rem; }
+    .meta { color: var(--muted); font-size: .9rem; margin-top: 9px; }
+    a { color: var(--blue); text-underline-offset: .15em; }
+    a:focus-visible { outline: 2px solid var(--teal); outline-offset: 3px; }
+    section { margin-top: 34px; }
+    .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+    .panel, .box { background: var(--white); border: 1px solid var(--line); border-radius: 12px; }
+    .panel { padding: clamp(12px, 2vw, 20px); }
+    .box { padding: 18px; }
+    .box p + p { margin-top: 9px; }
+    .panel-title { font-size: 1.17rem; margin-top: 4px; }
+    .chart { margin: 10px 0 5px; }
+    .chart svg { display: block; width: 100%; height: auto; font: 13px system-ui, sans-serif; fill: var(--muted); }
+    .chart .gridline, .chart .axis, .chart .guide { fill: none; stroke-width: 1; }
+    .chart .gridline { stroke: #e4e9e9; }
+    .chart .axis { stroke: #9babaf; }
+    .chart .axis-title { fill: var(--ink); font-weight: 640; }
+    .chart .roof { stroke: var(--ink); stroke-width: 3; fill: none; }
+    .chart .guide { stroke: #758b91; stroke-dasharray: 4 4; }
+    .chart .mark-label { font-weight: 700; font-size: 12px; }
+    .chart .small { font-size: 12px; }
+    .legend { display: flex; flex-wrap: wrap; gap: 7px 14px; margin: 5px 0 8px; font-size: .8rem; }
+    .blue { color: var(--blue); fill: var(--blue); }
+    .teal { color: var(--teal); fill: var(--teal); }
+    .rust { color: var(--rust); fill: var(--rust); }
+    .purple { color: var(--purple); fill: var(--purple); }
+    figcaption, .note { color: var(--muted); font-size: .86rem; }
+    .equation {
+      display: block;
+      margin: 10px 0;
+      padding: 8px 12px;
+      border-left: 3px solid var(--teal);
+      background: #edf5f2;
+      color: var(--ink);
+      font-family: ui-monospace, monospace;
+      font-size: .9rem;
+      overflow-wrap: anywhere;
+    }
+    .table-wrap { overflow-x: auto; margin: 12px 0; }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: .86rem;
+      font-variant-numeric: tabular-nums;
+    }
+    caption { font-weight: 700; text-align: left; padding-bottom: 5px; }
+    th, td { padding: 7px 9px; border-bottom: 1px solid var(--line); text-align: right; }
+    th:first-child, td:first-child { text-align: left; }
+    thead th { background: #eaf0ef; color: var(--ink); }
+    tbody th { font-weight: 600; }
+    .evidence td:nth-child(2), .evidence th:nth-child(2) { white-space: nowrap; }
+    ul, ol { padding-left: 1.35rem; margin: 7px 0 0; }
+    li + li { margin-top: 7px; }
+    .takeaway { border-left: 4px solid var(--teal); padding: 10px 14px; margin-top: 12px; background: #eaf3ef; }
+    footer { border-top: 1px solid var(--line); margin-top: 24px; padding-top: 8px; }
+    @media (max-width: 900px) { .grid { grid-template-columns: minmax(0, 1fr); } }
+    @media print {
+      @page { margin: 14mm; }
+      body { background: white; font-size: 11pt; }
+      main { max-width: none; padding: 0; }
+      .grid { display: block; }
+      .panel, .box { break-inside: avoid; margin-bottom: 10px; }
+      h2, h3 { break-after: avoid; }
+      .chart svg { max-height: 105mm; }
+      thead { display: table-header-group; }
+      tr { break-inside: avoid; }
+    }
+  </style>
+</head>
+<body>
+<main>
+  <header>
+    <p class="eyebrow">HPC capstone · Performance analysis · Report insert</p>
+    <h1>A roofline for local LLM serving</h1>
+    <p class="lede">Batching lets several requests share a trip to GPU memory for the model weights. That helps explain higher output throughput. It does <strong>not</strong> tell us how long a user waits in line or whether the server runs out of space to hold attention data.</p>
+    <p class="meta">Rahul Chhiber · Qwen3-4B-AWQ on vLLM 0.34.0 · NVIDIA RTX 4060 Laptop GPU, 8 GB · 5 December 2026</p>
+  </header>
+
+  <section aria-labelledby="figure-heading">
+    <h2 id="figure-heading">The GPU limit and the serving result</h2>
+    <div class="grid">
+      <figure class="panel">
+        <p class="eyebrow">A · Modelled</p>
+        <h3 class="panel-title">GPU roofline and scenario intensities</h3>
+        <div class="chart">
+          <svg viewBox="0 0 632 420" role="img" aria-labelledby="roof-title roof-desc">
+            <title id="roof-title">Theoretical roofline and modelled intensities for decode and prefill</title>
+            <desc id="roof-desc">Log-scale roofline: up to 256 gigabytes per second from GPU memory and a dense FP16-input, FP32-accumulate ceiling of 29.1 teraflops per second. Their intersection is at 114 FLOP per byte. Separate intensity strips below the plot show how batching moves decode and prefill to the right, and how long-context KV reads move decode back to the left. The strips contain no throughput measurements.</desc>
+            <rect x="128" y="39" width="290.34" height="210" fill="#eef5fb"/>
+            <rect x="418.34" y="39" width="181.66" height="210" fill="#eef7f4"/>
+            <path class="gridline" d="M128 231.33H600M128 183.38H600M128 135.43H600M128 87.49H600M128 39.54H600M195.38 39V249M269.21 39V249M336.59 39V249M410.43 39V249M477.81 39V249M551.64 39V249"/>
+            <path class="axis" d="M128 39V249H600"/>
+            <g text-anchor="end">
+              <text x="119" y="235">0.25</text><text x="119" y="187">1</text>
+              <text x="119" y="139">4</text><text x="119" y="92">16</text><text x="119" y="44">64</text>
+            </g>
+            <g text-anchor="middle">
+              <text x="128" y="268">1</text><text x="195.38" y="268">3</text>
+              <text x="269.21" y="268">10</text><text x="336.59" y="268">30</text>
+              <text x="410.43" y="268">100</text><text x="477.81" y="268">300</text>
+              <text x="551.64" y="268">1,000</text>
+              <text class="axis-title" x="364" y="292">Arithmetic intensity (FLOP per byte · log scale)</text>
+            </g>
+            <text class="axis-title" transform="translate(49 144) rotate(-90)" text-anchor="middle">Compute rate (TFLOP/s · log scale)</text>
+            <path class="guide" d="M418.34 66.77V249M418.34 306V406"/>
+            <path class="roof" d="M128 230.51L418.34 66.77H600"/>
+            <text x="212" y="171" transform="rotate(-29.5 212 171)" class="axis-title small">256 GB/s memory roof</text>
+            <text x="429" y="58" class="axis-title small">29.1 TFLOP/s compute roof</text>
+            <text x="425" y="87" class="small">Ridge ≈ 114 FLOP/B</text>
+
+            <path class="gridline" d="M128 327H600M128 359H600M128 392H600"/>
+            <text x="120" y="331" text-anchor="end" class="small">Decode: weights</text>
+            <text x="120" y="363" text-anchor="end" class="small">Decode: + long KV</text>
+            <text x="120" y="396" text-anchor="end" class="small">Prefill: projections</text>
+            <g class="blue" text-anchor="middle">
+              <path d="M195.73 327H390.64" fill="none" stroke="currentColor" stroke-width="1.5"/>
+              <circle cx="195.73" cy="327" r="4"><title>One sequence: 3.02 FLOP/B</title></circle>
+              <circle cx="323.26" cy="327" r="4"><title>Eight sequences: 24.14 FLOP/B</title></circle>
+              <circle cx="390.64" cy="327" r="4"><title>24 sequences: 72.42 FLOP/B</title></circle>
+              <text x="195.73" y="320" class="mark-label">B1</text>
+              <text x="323.26" y="320" class="mark-label">B8</text>
+              <text x="390.64" y="320" class="mark-label">B24</text>
+            </g>
+            <g class="rust" text-anchor="middle">
+              <path d="M188.39 359H304.81" fill="none" stroke="currentColor" stroke-width="1.5" stroke-dasharray="4 3"/>
+              <circle cx="188.39" cy="359" r="4"><title>One sequence with 2,300 context tokens: 2.68 FLOP/B</title></circle>
+              <circle cx="280.21" cy="359" r="4"><title>Eight sequences with 2,300 context tokens each: 11.96 FLOP/B</title></circle>
+              <circle cx="304.81" cy="359" r="4"><title>24 sequences with 2,300 context tokens each: 17.87 FLOP/B; illustrative, not assumed to fit</title></circle>
+              <text x="188.39" y="352" class="mark-label">B1</text>
+              <text x="276" y="352" class="mark-label">B8</text>
+              <text x="310" y="352" class="mark-label">B24</text>
+            </g>
+            <g class="purple" text-anchor="middle">
+              <path d="M423.22 392H593.26" fill="none" stroke="currentColor" stroke-width="1.5"/>
+              <path d="M423.22 387l5 5-5 5-5-5zM508.24 387l5 5-5 5-5-5zM550.75 387l5 5-5 5-5-5zM593.26 387l5 5-5 5-5-5z"/>
+              <text x="427" y="385" class="mark-label">M32</text>
+              <text x="508.24" y="385" class="mark-label">M128</text>
+              <text x="550.75" y="385" class="mark-label">M256</text>
+              <text x="593.26" y="385" class="mark-label">M512</text>
+            </g>
+          </svg>
+        </div>
+        <figcaption>The slope is the memory-bandwidth ceiling; the flat line is the ideal compute ceiling. The strips show <em>intensity only</em>, on the same x-scale: <strong>B</strong> is the number of active decode sequences, <strong>M</strong> the number of uncached prompt tokens processed together. The long-KV strip assumes 2,300 prior tokens per active sequence. None of the marks are measured kernel performance or a claim that the configuration fits in memory.</figcaption>
+      </figure>
+
+      <figure class="panel">
+        <p class="eyebrow">B · Measured</p>
+        <h3 class="panel-title">Output throughput versus time to first text</h3>
+        <div class="chart">
+          <svg viewBox="0 0 632 390" role="img" aria-labelledby="service-title service-desc">
+            <title id="service-title">Measured throughput and p95 first-text latency for short chat and postmortem bursts</title>
+            <desc id="service-desc">Two distinct series on logarithmic axes, labelled by server slots. Short chat improves greatly from one to four slots before latency rises as concurrency increases. With 30 postmortem clients, increasing server slots from four to twelve improves both throughput and first-text latency. Outlined marks indicate that the KV pool filled.</desc>
+            <path class="gridline" d="M88 313.65H600M88 290.78H600M88 254.52H600M88 214.78H600M88 178.52H600M88 138.78H600M88 102.52H600M88 62.78H600M88 39.91H600M150.63 30V315M251.4 30V315M352.17 30V315M452.93 30V315M553.7 30V315"/>
+            <path class="axis" d="M88 30V315H600"/>
+            <g text-anchor="end">
+              <text x="79" y="318">0.05</text><text x="79" y="295">0.1</text>
+              <text x="79" y="259">0.3</text><text x="79" y="219">1</text>
+              <text x="79" y="183">3</text><text x="79" y="143">10</text>
+              <text x="79" y="107">30</text><text x="79" y="67">100</text><text x="79" y="44">200</text>
+            </g>
+            <g text-anchor="middle">
+              <text x="150.63" y="335">100</text><text x="251.4" y="335">200</text>
+              <text x="352.17" y="335">400</text><text x="452.93" y="335">800</text>
+              <text x="553.7" y="335">1,600</text>
+              <text class="axis-title" x="344" y="362">Aggregate output tokens/s (log scale)</text>
+            </g>
+            <text class="axis-title" transform="translate(27 173) rotate(-90)" text-anchor="middle">p95 first-text latency (s · log scale)</text>
+            <g class="blue">
+              <path d="M122.43 163.69L313.23 303.65L453.89 280L521.45 262.35L556.64 214.93" fill="none" stroke="currentColor" stroke-width="2.4"/>
+              <circle cx="122.43" cy="163.69" r="4.5"><title>Short chat, 1 slot: 82.37 tokens/s; p95 first text 4.70 s</title></circle>
+              <circle cx="313.23" cy="303.65" r="4.5"><title>Short chat, 4 slots: 306.01 tokens/s; p95 first text 67.7 ms</title></circle>
+              <circle cx="453.89" cy="280" r="4.5"><title>Short chat, 12 slots: 805.30 tokens/s; p95 first text 138.6 ms</title></circle>
+              <circle cx="521.45" cy="262.35" r="4.5"><title>Short chat, 24 slots: 1,281.60 tokens/s; p95 first text 236.6 ms</title></circle>
+              <circle cx="556.64" cy="214.93" r="4.5"><title>Short chat, 96 slots: 1,632.65 tokens/s; p95 first text 995.4 ms; KV pool full</title></circle>
+              <text x="130" y="155" class="mark-label">1</text><text x="321" y="297" class="mark-label">4</text>
+              <text x="444" y="272" text-anchor="end" class="mark-label">12</text>
+              <text x="515" y="250" class="mark-label">24</text><text x="555" y="201" class="mark-label">96</text>
+            </g>
+            <g class="teal">
+              <path d="M263.18 46.67L319.11 62.87L344.31 71.42" fill="none" stroke="currentColor" stroke-width="2.4" stroke-dasharray="5 3"/>
+              <rect x="259.18" y="42.67" width="8" height="8"><title>Postmortem, 4 slots: 216.89 tokens/s; p95 first text 162.94 s</title></rect>
+              <rect x="315.11" y="58.87" width="8" height="8"><title>Postmortem, 8 slots: 318.64 tokens/s; p95 first text 99.72 s</title></rect>
+              <rect x="340.31" y="67.42" width="8" height="8"><title>Postmortem, 12 slots: 378.95 tokens/s; p95 first text 76.99 s; KV pool full</title></rect>
+              <text x="254" y="42" text-anchor="end" class="mark-label">4</text>
+              <text x="310" y="81" text-anchor="end" class="mark-label">8</text>
+              <text x="356" y="78" class="mark-label">12</text>
+            </g>
+            <g fill="none" stroke="#ab471b" stroke-width="1.7">
+              <circle cx="556.64" cy="214.93" r="8.5"/>
+              <circle cx="344.31" cy="71.42" r="8.5"/>
+            </g>
+          </svg>
+        </div>
+        <div class="legend">
+          <span class="blue">● Short chat</span>
+          <span class="teal">■ Postmortem burst</span>
+          <span class="rust">○ Reserved KV pool filled</span>
+        </div>
+        <figcaption>Labels are server slots. Short chat used 100 requests with a 128-token reply cap; in-flight clients rose with slots except at the one-slot control. The postmortem burst held clients at 30 and used 32 long requests with warmed prefix reuse. These are separate comparisons, not a matched test of reply length. Points combine three runs per setting.</figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <section aria-labelledby="model-heading">
+    <h2 id="model-heading">What goes into the model</h2>
+    <div class="grid">
+      <div class="box">
+        <h3>Hardware ceilings</h3>
+        <p><strong>Arithmetic intensity</strong> is the number of floating-point operations per byte transferred to or from device memory. The roofline picks the lower of the rate the memory can feed and the rate the compute units can execute.<sup><a href="#source-roofline">1</a></sup></p>
+        <span class="equation">Ceiling (TFLOP/s) = min(29.12, 0.256 × intensity in FLOP/B)</span>
+        <p><strong>Bandwidth:</strong> 16 Gbit/s per pin × 128 bits ÷ 8 = <strong>256 GB/s</strong> (decimal GB). <strong>Compute:</strong> 3,072 CUDA cores imply 24 Ada streaming multiprocessors (128 cores each), with four Tensor Cores each. At the top published 2.37 GHz boost, 96 Tensor Cores × 128 dense FP16-input, FP32-accumulate FLOP per clock ≈ <strong>29.1 TFLOP/s</strong>. The per-core rate is derived from NVIDIA’s dense RTX 4090 figure (165.2 TFLOP/s across 512 Tensor Cores at 2.52 GHz).<sup><a href="#source-nvidia">2</a>, <a href="#source-memory">3</a></sup></p>
+        <p>The <strong>ridge</strong>, where those ceilings meet, is about 114 FLOP/B. Neither sustained laptop clocks, actual memory bandwidth, nor the 4-bit weight kernel’s achieved rate were measured. The roof uses no sparsity multiplier.</p>
+      </div>
+      <div class="box">
+        <h3>Decode: one new token per active sequence</h3>
+        <p>Approximate the dense-equivalent projection work at <strong>8.04 GFLOP per new token</strong>: two FLOP per weight (multiply and add), counting 3.633 billion transformer projection weights and the 0.389 billion-weight vocabulary projection. Assume one read of the <strong>2.666 GB</strong> weight payload per step, amortised across <em>B</em> active sequences. This counts useful projection work, not the instructions issued by Marlin to dequantise weights.<sup><a href="#source-model">4</a></sup></p>
+        <span class="equation">Decode intensity ≈ (8.0445 × 10⁹ × B) ÷ (W + K × ΣLᵢ)</span>
+        <p><em>W</em> is the weight payload in bytes; <em>Lᵢ</em> counts prior tokens for sequence <em>i</em>; <em>K</em> is <strong>147,456 B/token (144 KiB)</strong> of FP16 key–value (KV) data. It follows from 2 (key and value) × 36 layers × 8 KV heads × 128 elements × 2 bytes. The long-KV scenario assumes one logical read of that data per past token per decode step. Actual VRAM traffic can differ due to on-chip reuse, kernel layout, extra reads and writes, and shared-prefix reuse.</p>
+        <div class="table-wrap">
+          <table>
+            <caption>Illustrative decode intensity (FLOP/B)</caption>
+            <thead><tr><th scope="col">Active sequences</th><th scope="col">Weights only</th><th scope="col">+ KV at 2,300 tokens each</th></tr></thead>
+            <tbody>
+              <tr><th scope="row">1</th><td>3.02</td><td>2.68</td></tr>
+              <tr><th scope="row">4</th><td>12.07</td><td>8.00</td></tr>
+              <tr><th scope="row">8</th><td>24.14</td><td>11.96</td></tr>
+              <tr><th scope="row">12</th><td>36.21</td><td>14.33</td></tr>
+              <tr><th scope="row">24</th><td>72.42</td><td>17.87</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+    <div class="box" style="margin-top: 16px">
+      <h3>Prefill: many prompt tokens per weight read</h3>
+      <p>For a prompt-only projection step, use <strong>7.27 GFLOP per token</strong> from the same transformer projections, omitting the vocabulary projection, and a single read of the <strong>1.888 GB</strong> packed projection weights and quantisation metadata. Example batches of 1, 4, 8 or 16 sequences contributing 32 uncached tokens each give <em>M</em> = 32, 128, 256 or 512 prompt tokens together. The corresponding projection-only intensities are about <strong>123, 493, 986 and 1,971 FLOP/B</strong>. The 512-token illustration requires a large enough scheduling budget; a real step can mix prefill and decode and need not fill that budget.</p>
+      <span class="equation">Prefill projection intensity ≈ (7.2666 × 10⁹ × M) ÷ (1.8876 × 10⁹ bytes)</span>
+      <p>These are weight-reuse scenarios, not full-kernel positions. The model omits attention FLOPs and activation, KV-write and other traffic; it cannot establish that real prefill is compute-bound. Warming a prefix skips recomputing those prompt tokens, so cache hits are not counted as new prefill work. For decode, the prefix still contributes context to attend over.</p>
+    </div>
+  </section>
+
+  <section aria-labelledby="evidence-heading">
+    <h2 id="evidence-heading">What the runs show</h2>
+    <div class="table-wrap">
+      <table class="evidence">
+        <caption>Archived serving results behind panel B</caption>
+        <thead><tr><th scope="col">Workload</th><th scope="col">Slots / clients</th><th scope="col">Output tokens/s</th><th scope="col">p95 first text (s)</th><th scope="col">p95 completion (s)</th><th scope="col">Peak sampled KV occupancy</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">Short chat</th><td>1 / 4</td><td>82.37</td><td>4.701</td><td>6.229</td><td>0.8%</td></tr>
+          <tr><th scope="row">Short chat</th><td>4 / 4</td><td>306.01</td><td>0.068</td><td>1.657</td><td>3.4%</td></tr>
+          <tr><th scope="row">Short chat</th><td>12 / 12</td><td>805.30</td><td>0.139</td><td>1.794</td><td>12.5%</td></tr>
+          <tr><th scope="row">Short chat</th><td>24 / 24</td><td>1,281.60</td><td>0.237</td><td>2.174</td><td>25.5%</td></tr>
+          <tr><th scope="row">Short chat</th><td>96 / 96</td><td>1,632.65</td><td>0.995</td><td>6.363</td><td>100%</td></tr>
+          <tr><th scope="row">Postmortem burst</th><td>4 / 30</td><td>216.89</td><td>162.939</td><td>187.681</td><td>37.9%</td></tr>
+          <tr><th scope="row">Postmortem burst</th><td>8 / 30</td><td>318.64</td><td>99.725</td><td>130.355</td><td>65.0%</td></tr>
+          <tr><th scope="row">Postmortem burst</th><td>12 / 30</td><td>378.95</td><td>76.986</td><td>111.751</td><td>100%</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="note">Output tokens/s = total output tokens ÷ summed measured wall time. Each latency is the median of three run-level 95th percentiles (p95), not a pooled percentile. First text means the first nonempty streamed chunk. Occupancy is the highest sampled use of each server’s own reserved KV pool, not device-wide VRAM use.<sup><a href="#source-benchmarks">5</a></sup></p>
+    <ol>
+      <li><strong>The single-sequence result is consistent with weight traffic mattering.</strong> Ignoring all other traffic, the bandwidth-only estimate is 256 × 10⁹ B/s ÷ 2.666 × 10⁹ B ≈ <strong>96 output tokens/s</strong>, versus the measured <strong>82.37</strong> over the full short-chat workload. That includes prefill and request overhead. Their ratio is not measured bandwidth utilisation or proof that a particular kernel was bandwidth-bound. Moving to four active slots at the same four-client load increased aggregate throughput to 306.01 tokens/s and removed most queueing.</li>
+      <li><strong>Bandwidth and capacity are different limits.</strong> At eight active sequences with 2,300 prior tokens each, the model counts about <strong>2.71 GB</strong> of logical KV reads per step, comparable to the weight payload. As more replies grow, fitting their KV blocks also matters. The 96-slot short-chat burst filled the pool and recorded 13 preemptions per run; going from 24 to 96 slots raised throughput only 27%, with slower replies. At 30 postmortem clients, 12 slots raised throughput 19% over eight and reduced p95 completion from 130.35 to 111.75 s, even though token gaps grew and the full pool caused 5–7 preemptions per run. In that burst, the gain from draining the queue outweighed the slower streams.</li>
+      <li><strong>Prompt optimisation and overload are visible in different metrics.</strong> Warmed prefix reuse reduced the earlier postmortem comparison’s median first-text time from 949 to 193 ms while mean server prefill fell from 915 to 173 ms. At eight slots with reuse held on, the repeated 256-to-512 budget test improved median first text from 263 to 211 ms, but its output-throughput ranges overlapped. Under the 30-client burst, four slots still delivered about 217 output tokens/s—close to the four-client baseline’s 219—but median first text went from 195 ms to 82.33 s. That last comparison spans sessions; it illustrates queueing rather than a change in hardware speed.<sup><a href="#source-benchmarks">5</a></sup></li>
+    </ol>
+    <p class="takeaway"><strong>Use three lenses:</strong> the roofline explains potential work per second, KV capacity explains how many growing sequences can stay active, and queue measurements explain when a user actually sees a reply. Device-wide GPU utilisation near 100% cannot distinguish those limits.</p>
+  </section>
+
+  <section aria-labelledby="validation-heading">
+    <h2 id="validation-heading">What would turn the model into a measured roofline?</h2>
+    <p>Profile short, controlled prefill-only and decode-focused slices at fixed context lengths and active batch sizes. Use a GPU timeline (for example, Nsight Systems) to identify kernels, then hardware counters and kernel durations (for example, Nsight Compute) to estimate actual DRAM bytes and achieved compute rates for the relevant kernels. Record GPU clocks and warmup conditions. Keep whole-run queue and client latency on the serving chart; neither is a kernel duration. No profiler runs were made for this section.</p>
+  </section>
+
+  <section aria-labelledby="sources-heading">
+    <h2 id="sources-heading">Sources and reproduction notes</h2>
+    <ol>
+      <li id="source-roofline">Williams, Waterman and Patterson, <a href="https://doi.org/10.1145/1498765.1498785">“Roofline: An Insightful Visual Performance Model for Multicore Architectures”</a> (2009).</li>
+      <li id="source-nvidia">NVIDIA, <a href="https://www.nvidia.com/en-us/geforce/laptops/compare/">GeForce laptop specifications</a> (RTX 4060 Laptop core count, boost and bus width) and <a href="https://images.nvidia.com/aem-dam/Solutions/geforce/ada/nvidia-ada-gpu-architecture.pdf">Ada GPU Architecture v2.02</a> (Ada SM layout and Appendix A’s dense FP16-input, FP32-accumulate Tensor Core rate).</li>
+      <li id="source-memory">Notebookcheck, <a href="https://www.notebookcheck.net/NVIDIA-GeForce-RTX-4060-Laptop-GPU-Benchmarks-and-Specs.675692.0.html">RTX 4060 Laptop GPU specifications</a> (16 Gbit/s effective memory rate and 256 GB/s bandwidth).</li>
+      <li id="source-model"><a href="work_report.md#7-model-memory-budget">Work report: model memory budget</a>, the <a href="https://huggingface.co/Qwen/Qwen3-4B-AWQ/blob/74d4bd2bd4bff9cafc9345221320bffb08b406a3/config.json">checkpoint configuration</a> and the <a href="benchmark_results/short_chats/2026-11-29-baseline/model-memory-evidence.txt">archived tensor and runtime evidence</a>.</li>
+      <li id="source-benchmarks"><a href="work_report.md#6-baseline-performance">Official short-chat baseline</a> and <a href="work_report.md#8-progressive-optimisation">short-chat scaling and prefix reuse</a>; <a href="work_report.md#december-5-2026--eight-slot-postmortem-repeated-256-vs-512-comparison">eight-slot budget comparison</a>; <a href="work_report.md#december-5-2026--postmortem-burst-at-30-clients-results">30-client burst results</a>. Each section links its raw benchmark logs.</li>
+    </ol>
+  </section>
+  <footer class="note">Stand-alone section for later integration into the capstone report. Charts are embedded SVG and render offline.</footer>
+</main>
+</body>
+</html>
