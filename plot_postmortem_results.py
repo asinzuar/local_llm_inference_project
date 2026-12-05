@@ -1,4 +1,4 @@
-"""Plot the isolated and workload-optimisation postmortem experiments."""
+"""Plot the isolated, workload-optimisation, and overload postmortem experiments."""
 
 import argparse
 from dataclasses import dataclass
@@ -26,6 +26,7 @@ CONTEXT = "Qwen3-4B-AWQ · RTX 4060 Laptop GPU · 32 postmortems per run"
 SUBTITLE = f"{CONTEXT} · 4 slots / 4 clients"
 PREFIX_STARTUP = "2026-11-29-postmortem-pilot/server-startup-excerpt.txt"
 SCALING_FOLDER = "2026-12-04-workload-optimization-scaling"
+OVERLOAD_FOLDER = "2026-12-05-overload-30-clients"
 
 
 @dataclass(frozen=True)
@@ -38,6 +39,7 @@ class Variant:
     repetitions: int = 3
     log_pattern: str = "run-*.txt"
     startup: str | None = None  # Relative to the postmortem results directory.
+    clients: int | None = None  # Defaults to matching the server slot limit.
 
 
 PREFIX_VARIANTS = (
@@ -62,6 +64,12 @@ WORKLOAD_BUDGET_VARIANTS = (
     Variant("2026-12-05-workload-optimization-batch8-budget256-repeats", "256", 256, "enabled", slots=8),
     Variant("2026-12-05-workload-optimization-batch8-budget512-repeats", "512", 512, "enabled", slots=8,
             startup="2026-12-04-workload-optimization-batch8-budget512/server-startup-excerpt.txt"),
+)
+OVERLOAD_VARIANTS = tuple(
+    Variant(OVERLOAD_FOLDER, str(slots), 256, "enabled", slots=slots, clients=30,
+            log_pattern=f"batch{slots}/run-*.txt",
+            startup=f"{OVERLOAD_FOLDER}/batch{slots}/server-startup-excerpt.txt")
+    for slots in (4, 8, 12)
 )
 
 
@@ -97,7 +105,8 @@ def load_comparison(results_dir, variants):
                 run.prefix_queries != run.prompt_tokens or (run.prefix_hits > 0) != (variant.mode == "enabled")
             ):
                 raise ValueError(f"{log}: prefix reuse mode or counters do not match the experiment")
-            if (run.requests, run.concurrency, run.output_cap, run.seed) != (32, variant.slots, 2048, 42):
+            clients = variant.slots if variant.clients is None else variant.clients
+            if (run.requests, run.concurrency, run.output_cap, run.seed) != (32, clients, 2048, 42):
                 raise ValueError(f"{log}: unexpected request count, concurrency, output cap, or seed")
             # Replies varied slightly even with the same inputs; do not require equal output token counts.
             workload_keys.add((fingerprint, run.prompt_tokens))
@@ -111,17 +120,18 @@ def load_comparison(results_dir, variants):
     return experiments
 
 
-def plot_server_prompt_timing(experiments, destination, **figure_options):
+def plot_server_prompt_timing(experiments, destination, *, waits_in_seconds=False, **figure_options):
     fig, axes = make_figure(
         "Server prefill and queue time", [e.label for e in experiments],
         "Points: average of server-side run means. Whiskers: min–max across runs. Panels use separate scales.",
         panels=2, **figure_options,
     )
-    for ax, attribute, unit, color in zip(
-        axes, ("prefill_ms", "queue_ms"), ("Mean prefill (ms)", "Mean queue time (ms)"),
-        ("#0072B2", "#00856B"), strict=True,
+    queue_unit, queue_scale = ("s", 0.001) if waits_in_seconds else ("ms", 1)
+    for ax, attribute, unit, color, scale in zip(
+        axes, ("prefill_ms", "queue_ms"), ("Mean prefill (ms)", f"Mean queue time ({queue_unit})"),
+        ("#0072B2", "#00856B"), (1, queue_scale), strict=True,
     ):
-        rows = [[getattr(run, attribute) for run in e.runs] for e in experiments]
+        rows = [[getattr(run, attribute) * scale for run in e.runs] for e in experiments]
         centers = draw_series(ax, rows, color, centers=[mean(row) for row in rows])
         annotate_values(ax, centers, ",.1f", lift=15)
         ax.set_ylim(0, max(max(row) for row in rows) * 1.20)
@@ -158,12 +168,33 @@ def plot_cache_preemptions(experiments, destination, **figure_options):
     save(fig, destination)
 
 
+def plot_queue_depth(experiments, destination, **figure_options):
+    fig, (ax,) = make_figure(
+        "Sampled server queue depth", [e.label for e in experiments],
+        "Mean: median of run means. Peak: highest sample across runs. Whiskers: run-level min–max.",
+        **figure_options,
+    )
+    means = draw_series(ax, [[run.waiting_mean for run in e.runs] for e in experiments],
+                        "#0072B2", label="Sampled mean")
+    rows = [[run.waiting_peak for run in e.runs] for e in experiments]
+    peaks = draw_series(ax, rows, "#B44900", marker="D", style="--",
+                        label="Highest sampled peak", centers=[max(row) for row in rows])
+    annotate_values(ax, means, ".1f")
+    annotate_values(ax, peaks, ".0f")
+    ax.set_ylim(0, max(peaks) * 1.30)
+    ax.set_ylabel("Waiting requests")
+    ax.legend(loc="upper center", bbox_to_anchor=(0.5, 1.14), ncols=2, frameon=False)
+    save(fig, destination)
+
+
 def export_comparison(experiments, destination, xlabel, *, subtitle=SUBTITLE, include_prefix_hits=False,
-                      include_preemptions=False, log_ttft=False, value_formats=(".1f", ".4f")):
+                      include_preemptions=False, include_queue_depth=False,
+                      waits_in_seconds=False, log_ttft=False, value_formats=(".1f", ".4f")):
     destination.mkdir(parents=True, exist_ok=True)
     figure_options = {"subtitle": subtitle, "xlabel": xlabel}
+    ttft_unit, ttft_scale = ("Seconds", 0.001) if waits_in_seconds else ("Milliseconds", 1)
     for filename, title, attribute, unit, scale in (
-        ("ttft.png", "Client time to first text (TTFT)", "ttft", "Milliseconds", 1),
+        ("ttft.png", "Client time to first text (TTFT)", "ttft", ttft_unit, ttft_scale),
         ("end_to_end_latency.png", "Client end-to-end latency", "end_to_end", "Seconds", 0.001),
         ("tpot.png", "Client time per output token (estimated TPOT)", "tpot", "Milliseconds per token", 1),
     ):
@@ -174,12 +205,15 @@ def export_comparison(experiments, destination, xlabel, *, subtitle=SUBTITLE, in
     plot_server_itl(experiments, destination / "server_itl.png", **figure_options)
     plot_throughput(experiments, destination / "throughput.png", value_formats=value_formats, **figure_options)
     plot_kv_occupancy(experiments, destination / "kv_cache_occupancy.png", **figure_options)
-    plot_server_prompt_timing(experiments, destination / "server_prompt_timing.png", **figure_options)
+    plot_server_prompt_timing(experiments, destination / "server_prompt_timing.png",
+                              waits_in_seconds=waits_in_seconds, **figure_options)
     if include_prefix_hits:
         plot_prefix_hits(experiments, destination / "prefix_cache_hits.png", **figure_options)
     if include_preemptions:
         plot_cache_preemptions(experiments, destination / "kv_cache_preemptions.png", **figure_options)
-    print(f"Saved {7 + include_prefix_hits + include_preemptions} PNGs from "
+    if include_queue_depth:
+        plot_queue_depth(experiments, destination / "queue_depth.png", **figure_options)
+    print(f"Saved {7 + include_prefix_hits + include_preemptions + include_queue_depth} PNGs from "
           f"{sum(len(e.runs) for e in experiments)} runs to {destination}")
 
 
@@ -187,10 +221,18 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--results-dir", type=Path, default=ROOT / "benchmark_results" / "postmortem")
     parser.add_argument("--output-dir", type=Path, default=ROOT / "benchmark_plots" / "postmortem")
-    parser.add_argument("--suite", choices=("isolated", "workload-optimization"), default="isolated",
+    parser.add_argument("--suite", choices=("isolated", "workload-optimization", "overload"), default="isolated",
                         help="which comparisons to plot (default: isolated)")
     args = parser.parse_args()
     try:
+        if args.suite == "overload":
+            overload = load_comparison(args.results_dir, OVERLOAD_VARIANTS)
+            export_comparison(overload, args.output_dir / "overload_30_clients",
+                              "Server slots (30 client requests in flight)",
+                              subtitle=f"{CONTEXT} · 30-client burst · warmed prefix reuse",
+                              include_preemptions=True, include_queue_depth=True,
+                              waits_in_seconds=True, value_formats=(".2f", ".4f"))
+            return
         if args.suite == "workload-optimization":
             scaling = load_comparison(args.results_dir, SCALING_VARIANTS)
             budget = load_comparison(args.results_dir, WORKLOAD_BUDGET_VARIANTS)

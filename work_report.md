@@ -971,3 +971,17 @@ Combined rates divide total counts by summed wall time. Client latency percentil
 **Interpretation:** Moving from 8 to 12 slots added **19% throughput** and reduced p95 completion time from **130.35 s to 111.75 s**. Each reply streamed more slowly at 12 once it started, but the queue moved faster, so users still finished sooner overall. The initial burst could leave roughly as many requests waiting at the sampled peak regardless of the slot limit; average sampled depth and measured queue delay separated the settings more clearly. The [12-slot startup log](benchmark_results/postmortem/2026-12-05-overload-30-clients/batch12/server-startup-excerpt.txt) shows a smaller automatic KV pool (2.46 GiB versus 3.09 GiB at 4 and 8) and a larger allowance for transient activations. It preempted requests in every run despite lower device-wide VRAM usage. The 17 events are not necessarily 17 distinct requests or failures.
 
 The [four-client, four-slot baseline](#december-4-2026--official-postmortem-combined-settings-baseline) delivered about the same throughput (218.60 tokens/s) as four slots under this burst (216.89), but its median first text was **195 ms** rather than **82.33 s**. That is a cross-session comparison, but it illustrates why throughput alone misses overload: more waiting clients can leave the GPU doing about the same amount of work per second. Twelve slots was best for draining this burst, not proof of acceptable interactive latency or a sustainable arrival rate. Eight slots avoided preemptions but left users waiting longer. The 12-slot server was left running.
+
+### December 5, 2026 — 30-client burst plots
+
+Generated [nine PNGs](benchmark_plots/postmortem/overload_30_clients/) from the nine measured burst trials (three each at 4, 8, and 12 server slots with 30 client requests in flight). No benchmarks were rerun.
+
+- [Throughput](benchmark_plots/postmortem/overload_30_clients/throughput.png), [first text](benchmark_plots/postmortem/overload_30_clients/ttft.png), and [completion latency](benchmark_plots/postmortem/overload_30_clients/end_to_end_latency.png) show how faster burst drain reduced user waits. Both client latency charts use seconds; percentiles are medians of run-level percentiles, not pooled, and p99 is each run's maximum before summarising across runs.
+- [Server prefill and queue time](benchmark_plots/postmortem/overload_30_clients/server_prompt_timing.png) and [sampled queue depth](benchmark_plots/postmortem/overload_30_clients/queue_depth.png) separate time spent waiting from the number of waiting requests. Peak depth was similar across configurations, but typical depth and mean queue time fell as slots increased.
+- [Estimated client TPOT](benchmark_plots/postmortem/overload_30_clients/tpot.png) and [server inter-token latency](benchmark_plots/postmortem/overload_30_clients/server_itl.png) show slower individual streams at higher slot limits. [KV occupancy](benchmark_plots/postmortem/overload_30_clients/kv_cache_occupancy.png) and [preemptions](benchmark_plots/postmortem/overload_30_clients/kv_cache_preemptions.png) show where the 12-slot server filled its smaller reserved pool and recorded five to seven preemption events per run.
+
+Whiskers show observed minimum and maximum across runs, not confidence intervals. Regenerate the figures in PowerShell:
+
+```powershell
+uv run --locked plot_postmortem_results.py --suite overload
+```

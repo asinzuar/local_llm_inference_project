@@ -1,0 +1,63 @@
+﻿Recorded: 2026-11-29T20:02:15.2204361+05:30
+Method: read the cached config and only the Safetensors header; no model load or download.
+
+PowerShell: pass the Python code below as $source to $source | docker exec -i vllm-qwen3-4b-batch1 python3 -
+from collections import defaultdict
+import json
+from pathlib import Path
+import struct
+
+root = Path('/root/.cache/huggingface/hub/models--Qwen--Qwen3-4B-AWQ/snapshots/74d4bd2bd4bff9cafc9345221320bffb08b406a3')
+config = json.loads((root / 'config.json').read_text())
+keys = ('num_hidden_layers', 'num_attention_heads', 'num_key_value_heads', 'head_dim', 'hidden_size', 'intermediate_size', 'vocab_size', 'tie_word_embeddings', 'torch_dtype', 'quantization_config', 'use_sliding_window')
+print('Cached config:', json.dumps({k: config[k] for k in keys}, sort_keys=True))
+rows = defaultdict(lambda: [0, 0])
+for file in sorted(root.glob('*.safetensors')):
+    with file.open('rb') as stream:
+        header_bytes, = struct.unpack('<Q', stream.read(8))
+        header = json.loads(stream.read(header_bytes))
+    print(f'File: {file.name}; file bytes={file.stat().st_size}; header plus length field={header_bytes + 8}')
+    entries = {k: v for k, v in header.items() if k != '__metadata__'}
+    payload = 0
+    for name, entry in entries.items():
+        start, end = entry['data_offsets']
+        suffix = name.rsplit('.', 1)[-1]
+        if name == 'model.embed_tokens.weight':
+            suffix = 'embed_tokens.weight'
+        count = rows[suffix, entry['dtype']]
+        count[0] += 1
+        count[1] += end - start
+        payload += end - start
+    assert payload == file.stat().st_size - header_bytes - 8
+    print('Selected entries:')
+    for key in ('model.embed_tokens.weight', 'model.layers.0.self_attn.q_proj.qweight', 'model.layers.0.self_attn.q_proj.qzeros', 'model.layers.0.self_attn.q_proj.scales', 'model.layers.0.self_attn.q_norm.weight', 'lm_head.weight'):
+        print(key, entries.get(key, 'not stored separately'))
+assert rows, 'No tensors found'
+print('Tensor group | recorded dtype | tensor count | payload bytes')
+for (name, dtype), (count, size) in sorted(rows.items()):
+    print(f'{name} | {dtype} | {count} | {size}')
+print('Total payload bytes:', sum(size for _, size in rows.values()))
+
+Output:
+Cached config: {"head_dim": 128, "hidden_size": 2560, "intermediate_size": 9728, "num_attention_heads": 32, "num_hidden_layers": 36, "num_key_value_heads": 8, "quantization_config": {"bits": 4, "group_size": 128, "modules_to_not_convert": null, "quant_method": "awq", "version": "gemm", "zero_point": true}, "tie_word_embeddings": true, "torch_dtype": "float16", "use_sliding_window": false, "vocab_size": 151936}
+File: model.safetensors; file bytes=2666027672; header plus length field=102040
+Selected entries:
+model.embed_tokens.weight {'dtype': 'BF16', 'shape': [151936, 2560], 'data_offsets': [1830850560, 2608762880]}
+model.layers.0.self_attn.q_proj.qweight {'dtype': 'I32', 'shape': [2560, 512], 'data_offsets': [44252160, 49495040]}
+model.layers.0.self_attn.q_proj.qzeros {'dtype': 'I32', 'shape': [20, 512], 'data_offsets': [49495040, 49536000]}
+model.layers.0.self_attn.q_proj.scales {'dtype': 'F16', 'shape': [20, 4096], 'data_offsets': [2610527232, 2610691072]}
+model.layers.0.self_attn.q_norm.weight {'dtype': 'BF16', 'shape': [128], 'data_offsets': [2608773376, 2608773632]}
+lm_head.weight not stored separately
+Tensor group | recorded dtype | tensor count | payload bytes
+embed_tokens.weight | BF16 | 1 | 777912320
+qweight | I32 | 252 | 1816657920
+qzeros | I32 | 252 | 14192640
+scales | F16 | 252 | 56770560
+weight | BF16 | 145 | 392192
+Total payload bytes: 2665925632
+
+Selected values from docker logs --since 2026-11-29T10:55:14Z vllm-qwen3-4b-batch1:
+dtype=torch.float16
+quantization=auto_awq
+kv_cache_dtype=auto
+Using MarlinLinearKernel for AutoAWQMarlinLinearMethod

@@ -1,0 +1,38 @@
+﻿Started: 2026-11-29T21:44:29.7337432+05:30
+Command (PowerShell): uv run benchmark_vllm.py --model Qwen/Qwen3-4B-AWQ --concurrency 24 --requests 100 --max-tokens 128 --seed 42
+
+Qwen/Qwen3-4B-AWQ: 100 requests drawn from 100 unique prompts, up to 24 in flight, max 128 output tokens per request, seed 42
+Prefix caching: unique salt per request
+
+Completed 100/100; failed 0; wall time 9.76 s
+Throughput: 10.25 successful req/s; 1283.1 output tokens/s (aggregate)
+Tokens: 2518 prompt + 12517 output; 93 responses hit max-tokens
+End-to-end latency: mean 2050.2, p50 2096.7, p95 2175.6, p99 2210.5, max 2211.2 ms (n=100)
+Time to first text (TTFT): mean 140.7, p50 139.2, p95 226.0, p99 259.2, max 259.6 ms (n=100)
+Client TPOT estimate: mean 15.4, p50 15.4, p95 16.0, p99 16.1, max 16.1 ms/token (n=100)
+
+Server-side metrics (/metrics, before/after deltas):
+  TTFT: mean 126.23 ms, p95 ~239.73 ms (n=100)
+  End-to-end: mean 2035.68 ms, p95 ~2472.53 ms (n=100)
+  Queue: mean 5.25 ms, p95 <=300.00 ms (first bucket) (n=100)
+  Inference: mean 2000.02 ms, p95 ~2471.26 ms (n=100)
+  Prefill: mean 90.65 ms, p95 <=300.00 ms (first bucket) (n=100)
+  Decode: mean 1909.37 ms, p95 ~2321.43 ms (n=100)
+  Inter-token: mean 15.38 ms, p95 ~24.62 ms (n=12417)
+  Tokens: 2518 prompt + 12517 output (1283.1 output tokens/s over client wall time)
+  Prefix cache: 0 hit / 2518 queried tokens (0.0% hit rate)
+  Live gauges (45 scrapes during the test):
+    Running: mean 19.8, peak 24.0 requests
+    Waiting: mean 0.0, peak 0.0 requests
+    KV cache occupied: mean 13.5, peak 25.5 %
+
+GPU 0: 18 device-wide samples
+GPU utilization: mean 93.4, p50 99.0, p95 99.0, max 99.0 % (n=18)
+Memory activity: mean 90.4, p50 100.0, p95 100.0, max 100.0 % (n=18)
+VRAM used: mean 5401.0, p50 5401.0, p95 5401.0, max 5401.0 MiB (n=18)
+Power draw: mean 83.3, p50 88.9, p95 95.3, max 95.3 W (n=18)
+Temperature: mean 60.6, p50 61.2, p95 62.8, max 62.8 deg C (n=18)
+Total VRAM: 8188 MiB
+
+Finished: 2026-11-29T21:44:39.8776709+05:30
+Exit code: 0

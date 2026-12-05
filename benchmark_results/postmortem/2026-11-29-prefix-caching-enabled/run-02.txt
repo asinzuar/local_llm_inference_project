@@ -1,0 +1,45 @@
+﻿Started: 2026-11-29T23:35:59.9706908+05:30
+Command (PowerShell): uv run --locked benchmark_postmortem.py --model Qwen/Qwen3-4B-AWQ --prefix-caching enabled --concurrency 4 --requests 32 --max-tokens 2048 --seed 42
+
+Postmortem workload: 32 cases, 1975 system tokens, 1989 shared leading tokens, 8192-token context
+Workload SHA-256: c58791a3517ca849908d5350dd59c4ef31c06f2e0f5dd0a43649bb41e65393ee
+Requested prefix caching: enabled
+Qwen/Qwen3-4B-AWQ: 32 requests drawn from 32 unique prompts, up to 4 in flight, max 2048 output tokens per request, seed 42
+Prefix caching: one shared salt for this run (reuse allowed only within the run)
+Warmup: a separate prompt with a one-token output cap; excluded from measurements.
+
+Completed 32/32; failed 0; wall time 195.72 s
+Throughput: 0.16 successful req/s; 218.4 output tokens/s (aggregate)
+Tokens: 73482 prompt + 42755 output; 0 responses hit max-tokens
+Output length: mean 1336.1, p50 1339.5, p95 1481.0, max 1543.0 tokens (n=32)
+Replies with at least 1,024 output tokens: 32/32
+End-to-end latency: mean 23933.7, p50 24161.8, p95 26324.7, p99 27813.8, max 27813.8 ms (n=32)
+Time to first text (TTFT): mean 208.8, p50 187.3, p95 389.0, p99 525.7, max 525.7 ms (n=32)
+Client TPOT estimate: mean 17.8, p50 17.8, p95 17.9, p99 17.9, max 17.9 ms/token (n=32)
+
+Server-side metrics (/metrics, before/after deltas):
+  TTFT: mean 196.92 ms, p95 ~425.00 ms (n=32)
+  End-to-end: mean 23922.92 ms, p95 ~29483.87 ms (n=32)
+  Queue: mean 6.84 ms, p95 <=300.00 ms (first bucket) (n=32)
+  Inference: mean 23898.98 ms, p95 ~29483.87 ms (n=32)
+  Prefill: mean 172.75 ms, p95 <=300.00 ms (first bucket) (n=32)
+  Decode: mean 23726.24 ms, p95 ~29483.87 ms (n=32)
+  Inter-token: mean 17.77 ms, p95 ~24.31 ms (n=42723)
+  Tokens: 73482 prompt + 42755 output (218.4 output tokens/s over client wall time)
+  Prefix cache: 63488 hit / 73482 queried tokens (86.4% hit rate)
+  KV-cache preemption events: 0
+  Live gauges (882 scrapes during the test):
+    Running: mean 3.9, peak 4.0 requests
+    Waiting: mean 0.0, peak 1.0 requests
+    KV cache occupied: mean 32.3, peak 46.0 %
+
+GPU 0: 349 device-wide samples
+GPU utilization: mean 99.0, p50 99.0, p95 100.0, max 100.0 % (n=349)
+Memory activity: mean 97.0, p50 99.0, p95 100.0, max 100.0 % (n=349)
+VRAM used: mean 5453.0, p50 5453.0, p95 5453.0, max 5453.0 MiB (n=349)
+Power draw: mean 76.2, p50 76.2, p95 77.6, max 79.2 W (n=349)
+Temperature: mean 64.7, p50 64.6, p95 65.5, max 68.8 deg C (n=349)
+Total VRAM: 8188 MiB
+
+Finished: 2026-11-29T23:39:17.1700126+05:30
+Exit code: 0

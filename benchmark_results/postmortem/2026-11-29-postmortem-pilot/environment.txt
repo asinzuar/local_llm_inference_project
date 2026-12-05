@@ -1,0 +1,16 @@
+﻿Recorded: 2026-11-29T22:31:29.6610982+05:30
+Previous container: vllm-qwen3-4b-batch96 3aee28b6cf010e9754f7333fd4380052adfde075c60dad6896b0f9bb47863f60 running sha256:20fdb089454afbb324efa4110a2c025ff7b27cc1a086e07aa580b18df8ad1ce1
+Cached image: sha256:20fdb089454afbb324efa4110a2c025ff7b27cc1a086e07aa580b18df8ad1ce1
+Cached checkpoint ref: 74d4bd2bd4bff9cafc9345221320bffb08b406a3
+Command (PowerShell): docker stop vllm-qwen3-4b-batch96
+Launch (PowerShell with WSL Docker): wsl -d Ubuntu-26.04 -e docker run -d --pull=never --name vllm-qwen3-4b-postmortem-8k --gpus all -v /home/rahul/.cache/huggingface:/root/.cache/huggingface --env HF_HUB_OFFLINE=1 -p 127.0.0.1:8000:8000 --ipc=host vllm/vllm:v0.34.0 --model Qwen/Qwen3-4B-AWQ --dtype float16 --max-model-len 8192 --max-num-seqs 4 --max-num-batched-tokens 256 --gpu-memory-utilization 1.0
+Stopped at 2026-11-29T22:31:33.9396060+05:30: vllm-qwen3-4b-batch96
+Started at 2026-11-29T22:31:38.0902456+05:30: 8962c19e4384c2047233a3f9b8ba900b1e01f0845ba9629f1f3a1847eb171941
+Ready at: 2026-11-29T22:33:38.1469768+05:30
+/vllm-qwen3-4b-postmortem-8k 8962c19e4384c2047233a3f9b8ba900b1e01f0845ba9629f1f3a1847eb171941 running 2026-11-29T17:01:34.277326505Z vllm/vllm:v0.34.0 sha256:20fdb089454afbb324efa4110a2c025ff7b27cc1a086e07aa580b18df8ad1ce1 ["--model","Qwen/Qwen3-4B-AWQ","--dtype","float16","--max-model-len","8192","--max-num-seqs","4","--max-num-batched-tokens","256","--gpu-memory-utilization","1.0"] [{"Destination":"/root/.cache/huggingface","Mode":"","Propagation":"rprivate","RW":true,"Source":"/home/rahul/.cache/huggingface","Type":"bind"}]
+Server /version: {"version":"0.34.0"}
+Served models: {"id":"Qwen/Qwen3-4B-AWQ","root":"Qwen/Qwen3-4B-AWQ","max_model_len":8192}
+uv 0.11.7 (9d177269e 2026-04-15 x86_64-pc-windows-msvc)
+Python 3.14.4
+name, driver_version, memory.total [MiB], memory.used [MiB]
+NVIDIA GeForce RTX 4060 Laptop GPU, 621.40, 8188 MiB, 5427 MiB

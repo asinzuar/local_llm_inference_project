@@ -1,0 +1,6 @@
+﻿Captured: 2026-11-29T22:35:09.9501139+05:30
+Selected cumulative counters from http://127.0.0.1:8000/metrics after the three pilots:
+
+vllm:prefix_cache_queries_total{engine="0",model_name="/root/.cache/huggingface/hub/models--Qwen--Qwen3-4B-AWQ/snapshots/74d4bd2bd4bff9cafc9345221320bffb08b406a3"} 7093.0
+vllm:prefix_cache_hits_total{engine="0",model_name="/root/.cache/huggingface/hub/models--Qwen--Qwen3-4B-AWQ/snapshots/74d4bd2bd4bff9cafc9345221320bffb08b406a3"} 0.0
+vllm:num_preemptions_total{engine="0",model_name="/root/.cache/huggingface/hub/models--Qwen--Qwen3-4B-AWQ/snapshots/74d4bd2bd4bff9cafc9345221320bffb08b406a3"} 0.0

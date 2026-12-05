@@ -1,0 +1,38 @@
+﻿Started: 2026-11-29T21:30:55.7603774+05:30
+Command (PowerShell): uv run benchmark_vllm.py --model Qwen/Qwen3-4B-AWQ --concurrency 12 --requests 100 --max-tokens 128 --seed 42
+
+Qwen/Qwen3-4B-AWQ: 100 requests drawn from 100 unique prompts, up to 12 in flight, max 128 output tokens per request, seed 42
+Prefix caching: unique salt per request
+
+Completed 100/100; failed 0; wall time 15.56 s
+Throughput: 6.43 successful req/s; 804.5 output tokens/s (aggregate)
+Tokens: 2518 prompt + 12517 output; 93 responses hit max-tokens
+End-to-end latency: mean 1736.3, p50 1774.0, p95 1797.9, p99 1798.1, max 1799.1 ms (n=100)
+Time to first text (TTFT): mean 93.5, p50 92.7, p95 143.2, p99 144.4, max 160.5 ms (n=100)
+Client TPOT estimate: mean 13.2, p50 13.2, p95 13.6, p99 13.6, max 13.6 ms/token (n=100)
+
+Server-side metrics (/metrics, before/after deltas):
+  TTFT: mean 81.98 ms, p95 ~217.39 ms (n=100)
+  End-to-end: mean 1725.53 ms, p95 ~1973.40 ms (n=100)
+  Queue: mean 0.02 ms, p95 <=300.00 ms (first bucket) (n=100)
+  Inference: mean 1702.64 ms, p95 ~1973.40 ms (n=100)
+  Prefill: mean 58.97 ms, p95 <=300.00 ms (first bucket) (n=100)
+  Decode: mean 1643.67 ms, p95 ~1973.40 ms (n=100)
+  Inter-token: mean 13.24 ms, p95 ~24.34 ms (n=12417)
+  Tokens: 2518 prompt + 12517 output (804.5 output tokens/s over client wall time)
+  Prefix cache: 0 hit / 2518 queried tokens (0.0% hit rate)
+  Live gauges (71 scrapes during the test):
+    Running: mean 10.1, peak 12.0 requests
+    Waiting: mean 0.0, peak 0.0 requests
+    KV cache occupied: mean 6.7, peak 12.5 %
+
+GPU 0: 28 device-wide samples
+GPU utilization: mean 94.6, p50 99.0, p95 99.0, max 99.0 % (n=28)
+Memory activity: mean 91.5, p50 100.0, p95 100.0, max 100.0 % (n=28)
+VRAM used: mean 5448.3, p50 5449.0, p95 5449.0, max 5449.0 MiB (n=28)
+Power draw: mean 78.4, p50 81.2, p95 82.9, max 83.0 W (n=28)
+Temperature: mean 56.3, p50 57.0, p95 58.5, max 58.9 deg C (n=28)
+Total VRAM: 8188 MiB
+
+Finished: 2026-11-29T21:31:11.6349159+05:30
+Exit code: 0

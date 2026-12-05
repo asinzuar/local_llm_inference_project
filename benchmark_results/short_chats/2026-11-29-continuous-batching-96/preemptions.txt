@@ -1,0 +1,30 @@
+﻿2026-11-29T21:47:56.9514850+05:30 24-slot control before switch (cumulative since startup)
+vllm:num_preemptions_total{engine="0",model_name="/root/.cache/huggingface/hub/models--Qwen--Qwen3-4B-AWQ/snapshots/74d4bd2bd4bff9cafc9345221320bffb08b406a3"} 0.0
+vllm:request_num_preemptions_count{engine="0",model_name="/root/.cache/huggingface/hub/models--Qwen--Qwen3-4B-AWQ/snapshots/74d4bd2bd4bff9cafc9345221320bffb08b406a3"} 304.0
+vllm:request_num_preemptions_sum{engine="0",model_name="/root/.cache/huggingface/hub/models--Qwen--Qwen3-4B-AWQ/snapshots/74d4bd2bd4bff9cafc9345221320bffb08b406a3"} 0.0
+
+2026-11-29T21:49:49.2785991+05:30 96-slot variant before warmup
+vllm:num_preemptions_total{engine="0",model_name="/root/.cache/huggingface/hub/models--Qwen--Qwen3-4B-AWQ/snapshots/74d4bd2bd4bff9cafc9345221320bffb08b406a3"} 0.0
+vllm:request_num_preemptions_count{engine="0",model_name="/root/.cache/huggingface/hub/models--Qwen--Qwen3-4B-AWQ/snapshots/74d4bd2bd4bff9cafc9345221320bffb08b406a3"} 0.0
+vllm:request_num_preemptions_sum{engine="0",model_name="/root/.cache/huggingface/hub/models--Qwen--Qwen3-4B-AWQ/snapshots/74d4bd2bd4bff9cafc9345221320bffb08b406a3"} 0.0
+
+2026-11-29T21:49:51.7552669+05:30 96-slot variant after warmup
+vllm:num_preemptions_total{engine="0",model_name="/root/.cache/huggingface/hub/models--Qwen--Qwen3-4B-AWQ/snapshots/74d4bd2bd4bff9cafc9345221320bffb08b406a3"} 0.0
+vllm:request_num_preemptions_count{engine="0",model_name="/root/.cache/huggingface/hub/models--Qwen--Qwen3-4B-AWQ/snapshots/74d4bd2bd4bff9cafc9345221320bffb08b406a3"} 4.0
+vllm:request_num_preemptions_sum{engine="0",model_name="/root/.cache/huggingface/hub/models--Qwen--Qwen3-4B-AWQ/snapshots/74d4bd2bd4bff9cafc9345221320bffb08b406a3"} 0.0
+
+2026-11-29T21:49:59.8722999+05:30 96-slot variant after run-01
+vllm:num_preemptions_total{engine="0",model_name="/root/.cache/huggingface/hub/models--Qwen--Qwen3-4B-AWQ/snapshots/74d4bd2bd4bff9cafc9345221320bffb08b406a3"} 13.0
+vllm:request_num_preemptions_count{engine="0",model_name="/root/.cache/huggingface/hub/models--Qwen--Qwen3-4B-AWQ/snapshots/74d4bd2bd4bff9cafc9345221320bffb08b406a3"} 104.0
+vllm:request_num_preemptions_sum{engine="0",model_name="/root/.cache/huggingface/hub/models--Qwen--Qwen3-4B-AWQ/snapshots/74d4bd2bd4bff9cafc9345221320bffb08b406a3"} 13.0
+
+2026-11-29T21:50:08.0382882+05:30 96-slot variant after run-02
+vllm:num_preemptions_total{engine="0",model_name="/root/.cache/huggingface/hub/models--Qwen--Qwen3-4B-AWQ/snapshots/74d4bd2bd4bff9cafc9345221320bffb08b406a3"} 26.0
+vllm:request_num_preemptions_count{engine="0",model_name="/root/.cache/huggingface/hub/models--Qwen--Qwen3-4B-AWQ/snapshots/74d4bd2bd4bff9cafc9345221320bffb08b406a3"} 204.0
+vllm:request_num_preemptions_sum{engine="0",model_name="/root/.cache/huggingface/hub/models--Qwen--Qwen3-4B-AWQ/snapshots/74d4bd2bd4bff9cafc9345221320bffb08b406a3"} 26.0
+
+2026-11-29T21:50:16.2260921+05:30 96-slot variant after run-03
+vllm:num_preemptions_total{engine="0",model_name="/root/.cache/huggingface/hub/models--Qwen--Qwen3-4B-AWQ/snapshots/74d4bd2bd4bff9cafc9345221320bffb08b406a3"} 39.0
+vllm:request_num_preemptions_count{engine="0",model_name="/root/.cache/huggingface/hub/models--Qwen--Qwen3-4B-AWQ/snapshots/74d4bd2bd4bff9cafc9345221320bffb08b406a3"} 304.0
+vllm:request_num_preemptions_sum{engine="0",model_name="/root/.cache/huggingface/hub/models--Qwen--Qwen3-4B-AWQ/snapshots/74d4bd2bd4bff9cafc9345221320bffb08b406a3"} 39.0
+

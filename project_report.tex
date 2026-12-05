@@ -1,0 +1,942 @@
+% Build from the repository root with MiKTeX pdfLaTeX (two passes).
+\documentclass[11pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[a4paper,margin=21mm,headheight=15pt]{geometry}
+\usepackage{amsmath,booktabs,tabularx,graphicx,xcolor,fancyhdr,upquote,float}
+\usepackage{hyperref}
+\input{glyphtounicode}
+\pdfgentounicode=1
+
+\definecolor{ink}{HTML}{182C40}
+\definecolor{teal}{HTML}{006F68}
+\definecolor{muted}{HTML}{4B5D6E}
+\definecolor{line}{HTML}{D9E3E9}
+\hypersetup{colorlinks,linkcolor=teal,urlcolor=teal,citecolor=teal,
+  pdftitle={High-Performance LLM Inference and Serving},
+  pdfauthor={Rahul Chhiber},pdfsubject={High Performance Computing Capstone}}
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small\sffamily\color{muted} HPC Capstone \enspace / \enspace Rahul Chhiber}
+\fancyhead[R]{\small\sffamily\color{muted} LLM Inference and Serving}
+\fancyfoot[R]{\small\sffamily\color{muted}\thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{5pt plus 1pt}
+\setlength{\emergencystretch}{2em}
+\renewcommand{\arraystretch}{1.1}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\newcommand{\code}[1]{\texttt{#1}}
+\newcommand{\note}[1]{\par{\small\color{muted}#1\par}}
+\newcommand{\kicker}[1]{{\sffamily\bfseries\color{teal}#1}}
+\newcommand{\stat}[3]{\begin{minipage}[t]{0.303\linewidth}\raggedright
+  {\sffamily\bfseries\Large\color{teal}#1}\par
+  \textbf{#2}\par
+  {\small\color{muted}#3}
+  \end{minipage}}
+\newcommand{\reportsection}[2]{\section{#1}\label{#2}}
+\newcommand{\postmortemplot}[1]{%
+  \includegraphics[width=0.86\linewidth,trim=0 24bp 0 7bp,clip]{benchmark_plots/postmortem/#1.png}\par}
+
+\begin{document}
+\color{ink}
+\thispagestyle{empty}
+\vspace*{15mm}
+\kicker{HIGH PERFORMANCE COMPUTING CAPSTONE}
+\par\vspace{7mm}
+{\sffamily\bfseries\fontsize{34}{38}\selectfont
+High-Performance LLM\\ Inference and Serving\par}
+\vspace{4mm}
+{\Large\color{muted} Batching, latency, and memory on an 8 GB laptop GPU\par}
+\vspace{10mm}
+{\large\bfseries Rahul Chhiber}\par
+5 December 2026
+
+\vspace{10mm}
+{\color{line}\hrule height 1pt}
+\vspace{6mm}
+\stat{3.72$\boldsymbol{\times}$}{Higher chat throughput}
+  {One to four active server slots with four clients held fixed.}
+\hfill
+\stat{80\%}{Less wait for first text}
+  {Warmed prefix reuse on long postmortem prompts at four slots.}
+\hfill
+\stat{144 KiB}{Attention cache per token}
+  {Calculated for FP16 keys and values; checked against vLLM allocations.}
+\par\vspace{6mm}
+{\color{line}\hrule height 1pt}
+\vspace{7mm}
+
+{\large\kicker{Abstract}}\par
+This project served Qwen3-4B-AWQ with vLLM on an NVIDIA GeForce RTX 4060
+Laptop GPU. Short, capped chats exposed the cost of queueing and the
+benefit of batching. Long-form incident postmortems, built around a common
+handbook, exposed the cost of processing prompts and retaining attention
+data as replies grew. At four chat clients, increasing the server limit
+from one to four active requests raised aggregate output from 82.37 to
+306.01 tokens/s and cut median time to first text from about 4.68 s to
+53 ms. For postmortems at four slots, warmed prefix reuse cut median first
+text from 949 to 193 ms, but full replies still took about 24 s. Larger
+batches could improve total throughput even while individual replies
+streamed more slowly. When the reserved attention cache filled, the engine
+paused and rescheduled requests. The best setting therefore depended on the
+workload and whether the priority was responsiveness, total throughput, or
+headroom for more requests.
+
+\vspace{7mm}
+\kicker{Report guide}\par
+\begin{tabularx}{\linewidth}{@{}Y Y@{}}
+\hyperref[sec:baseline]{Baseline and test machine} &
+\hyperref[sec:analysis]{Memory budget and roofline} \\
+\hyperref[sec:approaches]{Workloads and methods} &
+\hyperref[sec:results]{Measured results and trade-offs} \\
+\hyperref[sec:conclusion]{Conclusions and limitations} &
+\hyperref[sec:repro]{Reproduction and evidence} \\
+\end{tabularx}
+\clearpage
+
+\reportsection{Project Objective}{sec:objective}
+Serve an open-weight large language model locally and determine which
+optimisations increase the work completed per second without making users
+wait unnecessarily. The project uses weight quantisation to make the model
+fit, then tests batching and memory-management settings on two workloads:
+interactive short chat and batched long-form incident postmortems. It
+separates three possible limits: GPU compute and memory bandwidth, capacity
+for growing requests, and time spent in the server queue.
+
+\reportsection{Starting Point / Baseline}{sec:baseline}
+The first successful one-slot chat run, on 29 November 2026, was the
+\textbf{observed reference}: 81.8 aggregate output tokens/s and 4.70 s
+median first text (journal \S8~\cite{journal}). The project then reproduced
+its workload and explicit flags in three measured repetitions, which form
+the \textbf{official control}. These runs had 23,040 reserved cache token
+slots (3.16 GiB), versus 18,432 (2.53 GiB) in the journal. Both ran at
+low cache occupancy; the earlier run is historical context, not a
+denominator for speedups.
+
+\begin{table}[!ht]
+\centering\small
+\caption{Official short-chat control, 29 November 2026: one active server
+slot, four client requests in flight, three runs after a four-request warmup.}
+\begin{tabularx}{\linewidth}{@{}Y l@{}}
+\toprule
+Measure & Result \\
+\midrule
+Completions / failures; prompt / output tokens & 100 / 0 per run; 2,518 / 12,517 per run \\
+Output-cap hits; prefix-cache hits & 93 per run; zero \\
+Wall time per run; combined throughput & 151.84--152.08 s; 0.658 requests/s, 82.37 tokens/s \\
+First text, client p50; completion, client p50 & 4.676--4.684 s; 6.204--6.210 s \\
+Server mean queue; mean prefill / decode & 4.435--4.443 s; 23.65--24.94 ms / 1.493--1.495 s \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+The client could issue four requests, but the server could work on only one
+at a time. It sampled up to three waiting; queue time explained about 99\%
+of mean \emph{server} time to first token. This was not an unoptimised
+runtime: vLLM already used compilation, CUDA graphs, FlashAttention 2,
+and a paged key--value (KV) cache. The cache stores attention keys and
+values for tokens already processed.
+
+\reportsection{Hardware Specifications}{sec:hardware}
+The laptop was sufficient for controlled experiments and avoided the need
+for a cloud GPU. The limited video memory (VRAM) made the trade-off between
+model size and concurrent requests measurable.
+
+{\small
+\begin{tabularx}{\linewidth}{@{}l Y@{}}
+\toprule
+Component & Test environment \\
+\midrule
+Inference GPU & NVIDIA GeForce RTX 4060 Laptop GPU (Ada Lovelace), 3,072 CUDA cores \\
+VRAM & 8 GB GDDR6, 128-bit bus; 8,188 MiB reported by \code{nvidia-smi} \\
+CPU and system RAM & AMD Ryzen 7 7840HS (x86-64); 16 GB (2 $\times$ 8 GB at 5,600 MT/s) \\
+Runtime & Windows host; WSL2 and Docker Desktop; vLLM \code{0.34.0} Linux image \\
+Driver and tools & NVIDIA 621.40; driver-reported CUDA UMD 13.5; Python 3.14.4, uv 0.11.7 \\
+\bottomrule
+\end{tabularx}}
+\note{The integrated Radeon 780M was not used for inference. The CUDA UMD
+version is not a Windows toolkit version. See journal \S1 and the archived
+environment records~\cite{journal,work}.}
+\clearpage
+
+\reportsection{Approaches Attempted}{sec:approaches}
+\subsection*{Model and serving engine}
+Ollama (using its llama.cpp runner) served a test prompt with quantised
+Qwen3 8B fully on the GPU at both 4,096- and 8,192-token context settings.
+That established that those Ollama configurations fit, not that they could
+serve a concurrent workload efficiently. A 0.6B checkpoint verified that
+vLLM could serve locally. The tested Qwen3 8B AWQ configurations loaded
+their weights in vLLM but left no room to allocate a KV cache. The
+4B checkpoint started and served requests with cache space to spare
+(journal \S\S2, 4, 6--7~\cite{journal}).
+
+\textbf{Final stack:} \code{Qwen/Qwen3-4B-AWQ} on vLLM. AWQ stores most
+weights at four bits, while the runtime used FP16 for compute and the KV
+cache. vLLM was selected for controls over active sequences and the token
+budget per scheduling step, plus server metrics that separate waiting
+from processing. This was not a matched Ollama--vLLM speed comparison
+or a 4-bit versus 16-bit quality or speed comparison.
+
+\subsection*{Final workloads and why they were chosen}
+{\small
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{0.18\linewidth} Y Y@{}}
+\toprule
+Workload & Final input and generation settings & What the workload tests \\
+\midrule
+Short chat & 100 independent single-turn prompts; 2,518 formatted input
+tokens per run; 128-token reply cap; 2,048-token context limit. &
+Short and repeatable requests make it easy to compare batching and
+queueing while doing identical work. Independent prompts do not depend on
+prefix reuse. \\
+\addlinespace
+Postmortems & 32 synthetic incident records with a common handbook;
+formatted inputs 2,276--2,367 tokens, sharing 1,989 leading tokens;
+2,048-token reply cap; 8,192-token context limit. &
+A repeated handbook tests prefix reuse; roughly 2,300-token prompts
+exercise chunked prefill, and replies beyond 1,024 tokens create meaningful
+decode work and cache pressure. \\
+\bottomrule
+\end{tabularx}}
+
+Postmortem generation replaced the proposed structured extraction
+benchmark. It is a structured \emph{writing} task, not field extraction;
+the runs measured serving performance, not factual or format correctness.
+
+\subsection*{Controls and measurement}
+Both clients streamed replies in seed-42 order at temperature zero with
+thinking disabled. They worked \emph{closed loop}: a new request started
+when one finished. Server slots cap active sequences; client concurrency
+also counts queued requests. Timed runs excluded warmup: four requests per
+chat setting and a one-output-token request before each postmortem run.
+Unique request salts blocked cross-request reuse; a fresh shared salt
+allowed reuse within a postmortem run. Per-request KV caching stayed active.
+
+\textbf{Client metrics:} time to first nonempty streamed text (TTFT in
+the logs), completion latency, and estimated time per output token
+(TPOT): the first-to-last text span divided by output tokens minus one,
+when there are at least two tokens and two chunks. \textbf{Server
+metrics:} queue, prefill (prompt processing), decode (generation), and
+inter-token latency (ITL). Server histogram percentiles are approximate.
+GPU utilisation and VRAM samples are device-wide; KV occupancy samples
+the fraction of the reserved cache in use.
+
+\textbf{Reporting:} rates divide totals by summed measured wall time.
+Client p50 is the median; p95 and p99 describe the slow tail. Headline
+percentiles are usually medians of three run-level percentiles, not pooled.
+With 32 requests, p95 is the second-slowest and p99 the slowest.
+Ranges show observed variability, not confidence intervals. We checked
+completions, token volumes, cap hits and cache counters. Without a latency
+target, we did not report goodput.
+\clearpage
+
+\reportsection{Performance Analysis}{sec:analysis}
+\subsection{Memory budget: weights, cache, and overhead}
+The 4-billion-parameter shorthand gives \(4\times10^9\times0.5=2.00\)
+GB for weights at four bits each, but this undercounts the checkpoint.
+Attention and feed-forward projections are quantised; the shared token
+embedding/output matrix and normalisation weights remain 16-bit.
+Each group of 128 quantised weights also stores a 16-bit scale and a
+four-bit zero point. From the checkpoint configuration~\cite{model}, the
+projection weight count is
+\[
+36\,[\,2(2560)(128)(32+8)+3(2560)(9728)\,]
+=3{,}633{,}315{,}840.
+\]
+The first term counts the query, key, value and output projections;
+the second counts three feed-forward projections per layer.
+
+\begin{table}[!ht]
+\centering\small
+\caption{Checkpoint tensor payload, checked against the Safetensors header.}
+\begin{tabularx}{\linewidth}{@{}Y l r@{}}
+\toprule
+Component & Calculation & Bytes \\
+\midrule
+Packed projection weights & \(3{,}633{,}315{,}840\times0.5\) & 1,816,657,920 \\
+AWQ scales and zero points & \(28{,}385{,}280\times(2+0.5)\) & 70,963,200 \\
+16-bit embedding and normalisation & \((151{,}936\times2560+196{,}096)\times2\) & 778,304,512 \\
+\midrule
+Total tensor payload & 2.67 GB / 2.483 GiB & 2,665,925,632 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+The checkpoint file also includes a roughly 100 KiB header. On-disk
+payload is not an allocation measurement: vLLM reported \textbf{2.50 GiB}
+for loading the model, before allocating the KV cache. GB uses powers
+of 1,000; GiB, MiB and KiB use powers of 1,024.
+
+Qwen3 uses grouped-query attention: 32 query heads share eight KV heads.
+There are 36 layers, 128 elements per head, and two bytes per FP16 element.
+The first factor of two below counts both keys and values:
+\[
+K=2\times36\times8\times128\times2
+  =147{,}456\ \mathrm{B/token}
+  =\mathbf{144\ \mathrm{KiB/token}}.
+\]
+AWQ reduces weight storage, not this cache precision. A 64-token cache
+block takes 9 MiB, and a full 2,048-token sequence (prompt and reply)
+takes 288 MiB. The official baseline reserved 360 blocks, or 23,040 token
+slots: \(23{,}040\times144\,\mathrm{KiB}=3{,}240\,\mathrm{MiB}\), matching
+the logged \textbf{3.16 GiB}. At peak sampled occupancy only 0.8\% of that
+pool was in use, but the pool was still allocated.
+
+\textbf{Allocation versus device-wide use.} Model loading plus the
+reserved cache accounts for about 5,800 MiB, compared with 6,061 MiB
+sampled device-wide. The roughly 261 MiB difference is not a measurement
+of activations or any single component: runtime buffers, graphs and
+memory outside the process have different accounting scopes. Separate
+server starts reserved different pool sizes, so a lower device-wide VRAM
+reading did not necessarily mean more cache capacity.
+
+\textbf{What paging contributes.} vLLM allocates fixed-size KV blocks as
+sequences grow rather than reserving a contiguous maximum-length buffer
+for every request; reusable prefix blocks can be shared~\cite{paged}.
+Paging was active throughout, so the project observed its capacity
+and preemption behaviour, not a speedup over a non-paged implementation.
+A preemption is an event in which a request is paused and its cache
+blocks can be reclaimed, potentially requiring recomputation.
+\clearpage
+
+\subsection{Roofline: why prefill and decode scale differently}
+A roofline estimates the maximum rate at a given \emph{arithmetic
+intensity} \(I\), the number of floating-point operations (FLOP) per
+byte moved to or from device memory~\cite{roof}. The theoretical VRAM
+bandwidth is \(16\,\mathrm{Gbit/s}\) per pin \(\times128/8=256\,\mathrm{GB/s}\).
+The illustrative dense compute ceiling uses 24 streaming multiprocessors,
+four Tensor Cores each, 128 FP16-input/FP32-accumulate FLOP per core
+per clock, and the top published 2.37 GHz boost~\cite{nvidia,bandwidth}.
+No sparsity multiplier is used.
+\[
+P_{\mathrm{max}}(I)=\min(29.12,\ 0.256 I)\ \mathrm{TFLOP/s},
+\qquad I_{\mathrm{ridge}}\approx114\ \mathrm{FLOP/B}.
+\]
+
+\begin{figure}[!ht]
+\centering
+\setlength{\unitlength}{0.95pt}
+\begin{picture}(342,157)
+  \small\sffamily
+  \color{line}
+  \multiput(45,28)(62,0){5}{\line(0,1){112}}
+  \multiput(45,28)(0,37){4}{\line(1,0){248}}
+  \color{muted}
+  \put(45,28){\line(1,0){248}}\put(45,28){\line(0,1){112}}
+  \put(40,28){\makebox(0,0)[r]{0.1}}
+  \put(40,65){\makebox(0,0)[r]{1}}
+  \put(40,102){\makebox(0,0)[r]{10}}
+  \put(40,139){\makebox(0,0)[r]{100}}
+  \put(13,86){\makebox(0,0){\rotatebox{90}{Rate (TFLOP/s)}}}
+  \put(45,18){\makebox(0,0){1}}
+  \put(107,18){\makebox(0,0){10}}
+  \put(169,18){\makebox(0,0){100}}
+  \put(231,18){\makebox(0,0){1,000}}
+  \put(293,18){\makebox(0,0){10,000}}
+  \put(169,3){\makebox(0,0){Arithmetic intensity (FLOP/B)}}
+  \color{teal}\linethickness{1.6pt}
+  \qbezier(45,43.1)(108.8,81.2)(172.5,119.2)
+  \put(172.5,119.2){\line(1,0){120.5}}
+  \put(66,81){\makebox(0,0)[l]{\scriptsize 256 GB/s}}
+  \put(293,128){\makebox(0,0)[r]{\scriptsize 29.1 TFLOP/s}}
+  \put(172.5,119.2){\circle*{4}}
+  \put(178,108){\makebox(0,0)[l]{\scriptsize Ridge: 114 FLOP/B}}
+\end{picture}
+\caption{Theoretical roofline on log scales. Neither line is measured;
+the scenario intensities below are projections, not kernel samples.}
+\end{figure}
+
+\textbf{Decode:} each active sequence generates one token per step. In a
+dense-equivalent projection model, two FLOP per weight (multiply and add)
+give 8.04 GFLOP per new token, including the vocabulary projection.
+If one 2.666 GB weight-payload read is shared across \(B\) active
+sequences, and each sequence reads its past KV data once, then
+\(I\approx8.0445\times10^9 B/(W+K\sum_i L_i)\), with \(W\) in bytes,
+\(K=147{,}456\) B/token, and \(L_i\) prior tokens in sequence \(i\).
+
+\textbf{Prefill:} many input tokens can use the same weight read. Counting
+only transformer projections (no vocabulary projection), \(M\) new prompt
+tokens cost about \(7.27M\) GFLOP per 1.888 GB read. For 1, 4, 8 and
+16 sequences each contributing 32 uncached tokens, the projection-only
+intensities are about 123, 493, 986 and 1,971 FLOP/B. The last case
+requires room for 512 tokens in a step. Real steps can mix prefill and
+decode and need not fill that budget.
+
+{\small
+\begin{tabularx}{\linewidth}{@{}Yrrrrr@{}}
+\toprule
+Modelled decode intensity (FLOP/B) & \multicolumn{5}{c@{}}{Active sequences} \\
+\cmidrule(l){2-6}
+ & 1 & 4 & 8 & 12 & 24 \\
+\midrule
+Weights only & 3.02 & 12.07 & 24.14 & 36.21 & 72.42 \\
+Plus KV reads at 2,300 past tokens each & 2.68 & 8.00 & 11.96 & 14.33 & 17.87 \\
+\bottomrule
+\end{tabularx}}
+
+For batch-1 decode, bandwidth divided by the weight payload gives about
+\textbf{96 tokens/s}, versus \textbf{82.37 measured} for the full short-chat
+run. That 86\% ratio is not measured bandwidth utilisation. The model
+omits attention FLOPs, dequantisation, other traffic, and on-chip reuse;
+actual GPU clocks and hardware counters were not collected. The scenarios
+explain why batching can amortise weight traffic and long contexts can
+erode that benefit. They do not prove that decode was bandwidth-bound
+or that prefill was compute-bound. Bandwidth is also distinct from
+capacity: an estimate of bytes moved does not tell us whether the live
+sequences fit in the reserved cache.
+\clearpage
+
+\reportsection{Results and Observations}{sec:results}
+\subsection{Short chat: continuous batching and saturation}
+Continuous batching lets new requests join a batch as slots free up;
+it operates in both the one-slot control and all variants. The cleanest
+test changed \code{--max-num-seqs} from 1 to 4, holding four clients, the
+256-token step budget, and the prompt and generation settings fixed.
+The hypothesis was that overlapping decode would increase output
+throughput and shorten the queue wait, not necessarily speed up any
+individual stream. In the later scaling sweep both slots and clients
+increased together; those points cannot isolate either change.
+
+\begin{table}[!ht]
+\centering\small
+\caption{Short-chat results, 29 November: three runs per row.
+Each run completed 100 requests, generated 12,517 output tokens,
+hit 93 caps, and had no failures or prefix hits.}
+\begin{tabular}{@{}lrrrrrr@{}}
+\toprule
+Slots / & Output & Requests & \multicolumn{2}{c}{First text (ms)} &
+\multicolumn{2}{c@{}}{Completion (s)} \\
+\cmidrule(lr){4-5}\cmidrule(l){6-7}
+clients & tokens/s & /s & p50 range & p95 & p50 range & p95 \\
+\midrule
+1 / 4   & 82.37    & 0.658 & 4,676--4,684 & 4,701 & 6.204--6.210 & 6.229 \\
+4 / 4   & 306.01   & 2.445 & 52--53       & 68    & 1.635--1.636 & 1.657 \\
+12 / 12 & 805.30   & 6.434 & 85--101      & 139   & 1.773--1.776 & 1.794 \\
+24 / 24 & 1,281.60 & 10.24 & 139--154     & 237   & 2.094--2.121 & 2.174 \\
+96 / 96 & 1,632.65 & 13.04 & 494--530     & 995   & 5.902--5.920 & 6.363 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[!ht]
+\centering
+\includegraphics[width=0.94\linewidth,trim=0 24bp 0 60bp,clip]{benchmark_plots/short_chats/batching_scaling/throughput.png}
+\caption{Whole-run scaling. Points combine three runs; whiskers show the
+per-run range. The first step holds client load fixed.}
+\end{figure}
+
+\textbf{At fixed load, the queue was the main win.} Output throughput grew
+3.72$\times$, and mean server queue time fell from about 4.44 s to 0.01 ms.
+Mean server ITL increased slightly, from about 12.04 to 12.48 ms. Mean
+sampled GPU utilisation stayed around 97--98\%, even though the GPU
+completed far more work per second. Separately started processes reserved
+slightly different KV pools (3.16 vs.\ 3.09 GiB); neither was close to full.
+
+\textbf{At higher load, each stream slowed down.} Relative to 4/4, 12/12
+gave 2.63$\times$ the throughput rather than 3$\times$; 24/24 gained another
+59\% rather than doubling. At 24/24, active sequences averaged fewer than
+20, mean server ITL was about 15.4 ms, and peak cache occupancy was 25.5\%.
+At 96/96 throughput rose only 27\%, mean ITL reached about 42 ms, and
+the 15,872-token pool reached 99.6--100\% occupancy, with 13 preemptions
+per run. Across the three runs, p99 first text was 1.06--1.09 s, versus
+0.24--0.26 s at 24/24. With 96 clients and 100 requests this was nearly a single
+burst; neither this nor the under-10-second 24/24 runs establish
+sustained serving rates. The test does not isolate preemption cost from
+larger steps or the larger incoming burst.
+\clearpage
+
+\begingroup
+\setlength{\intextsep}{7pt plus 1pt minus 1pt}
+\subsection{Postmortems: warmed prefix reuse}
+At four slots, four clients and a 256-token step budget, three runs per
+mode on the same server tested whether reuse saves prompt work more than
+completion time. The server feature stayed enabled; request salts either
+prevented sharing or let each run reuse its own warmed prefix.
+Each run processed 73,482 prompt tokens. Output volumes differed by
+only 0.1\% across modes; all 192 requests completed and none hit the cap.
+
+\begin{table}[H]
+\centering\small
+\caption{Warmed prefix comparison, 29 November.}
+\begin{tabularx}{\linewidth}{@{}Yrr@{}}
+\toprule
+Measure & Isolated prefixes & Warmed reuse \\
+\midrule
+Prompt token hits per run & 0 & 63,488 (86.4\%) \\
+Combined output tokens/s & 183.33 & 218.86 \\
+Client first text, p50 (ms) & 949 & 193 \\
+Client completion, p50 range (s) & 28.08--28.40 & 23.94--24.43 \\
+Mean server prefill, run range (ms) & 910.10--918.13 & 172.73--172.79 \\
+Mean server ITL, run range (ms) & 20.60--20.61 & 17.77--17.78 \\
+Highest sampled KV occupancy & 78.4\% & 46.0\% \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\postmortemplot{prefix_caching/ttft}
+\caption{With the same 256-token budget and four clients, warmed reuse
+reduced client time to first text.}
+\label{fig:post-prefix}
+\end{figure}
+
+The hit count corresponds to 1,984 cached tokens per request: 31 full
+64-token blocks of the shared 1,989-token prefix. Median first-text latency
+fell 80\% (Figure~\ref{fig:post-prefix}); output throughput improved
+19\% and median completion improved
+about 14\%. Identical peak device VRAM (5,453 MiB) but lower occupied
+cache shows the difference between reserved memory and live usage.
+Decode still generated the whole report. Less prefill work competing
+with decode could explain the shorter token gaps, but the experiment
+does not isolate that mechanism or test cold prefixes and evictions.
+
+\begin{figure}[H]
+\centering
+\postmortemplot{prefix_caching/server_prompt_timing}
+\caption{Warmed reuse saved prompt processing and shortened the mean
+server queue time.}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\postmortemplot{prefix_caching/throughput}
+\caption{The throughput gain was smaller than the first-text gain:
+the server still generated each full report.}
+\end{figure}
+
+\subsection{Postmortems: chunked-prefill step budget}
+Chunked prefill splits long prompt processing across steps so it can share
+scheduling with decode. With reuse blocked, four slots and four clients,
+a fresh December 4 control tested whether larger steps improved first
+text without changing the speed of generation. All prompts exceeded all
+three budgets, so chunked prefill stayed enabled in every case.
+
+\begin{table}[H]
+\centering\small
+\caption{December 4 budget sweep, three runs per budget. All 288
+requests completed, with no cap hits, prefix hits, or preemptions.}
+\begin{tabularx}{\linewidth}{@{}Yrrr@{}}
+\toprule
+Measure & 256 tokens & 512 tokens & 1,024 tokens \\
+\midrule
+Client first text, p50 (ms) & 941 & 833 & 798 \\
+Mean server prefill, approx.\ (ms) & 911 & 820 & 811 \\
+Mean server ITL, approx.\ (ms) & 20.6 & 20.6 & 20.6 \\
+Combined output tokens/s & 184.15 & 184.13 & 183.83 \\
+Reserved KV tokens / peak occupancy & 22,528 / 64.1\% & 17,920 / 79.9\% & 17,920 / 80.6\% \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\postmortemplot{chunked_prefill/ttft}
+\caption{At four slots and four clients, larger token budgets improved
+first-text latency, with diminishing returns.}
+\label{fig:post-chunk}
+\end{figure}
+
+First text improved 11\% at 512 and 15\% at 1,024 versus 256
+(Figure~\ref{fig:post-chunk}). The
+second step saved only about 9 ms of mean prefill; mean queue time
+also fell. Output throughput did not improve, and mean ITL cannot rule
+out short stalls on individual streams. At 512 the startup activation
+allowance grew from 0.09 to 0.72 GiB and the automatically sized cache
+shrank. This compares budgets as deployed, not with cache capacity fixed
+independently or with chunking switched off.
+
+\begin{figure}[H]
+\centering
+\postmortemplot{chunked_prefill/throughput}
+\caption{With prefix reuse blocked, throughput stayed flat across the
+budget sweep.}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\postmortemplot{chunked_prefill/kv_cache_occupancy}
+\caption{Occupancy is relative to each setting's automatically
+reserved KV pool, shown under each tick.}
+\end{figure}
+
+\subsection{Postmortems: tuning the combined settings}
+With warmed reuse and a 256-token budget, a fresh four-slot/four-client
+control delivered 218.60 output tokens/s, 195 ms median first text and
+23.96 s median completion. A single run at eight slots and eight clients
+tested whether more work could fit concurrently; a single run at 16/16
+tested the cost of pushing further. Both used the same generation setup.
+All requests finished without cap hits, and the two exploratory runs
+differed by just 24 output tokens.
+
+\begin{table}[H]
+\centering\small
+\caption{Combined-settings scaling, December 4. Four-slot values summarise
+three repetitions; eight- and sixteen-slot values are one-off results.}
+\begin{tabularx}{\linewidth}{@{}Yrrr@{}}
+\toprule
+Measure & 4 / 4 & 8 / 8 & 16 / 16 \\
+\midrule
+Aggregate output tokens/s & 218.60 & 322.9 & 369.4 \\
+Client first text, p50 (ms) & 195 & 271 & 873 \\
+Client completion, p50 (s) & 23.96 & 32.34 & 47.58 \\
+Mean server ITL (ms) & 17.76--17.77 & 23.74 & 35.16 \\
+Reserved KV tokens / peak occupancy & 22,528 / 37.6\% & 22,528 / 64.4\% & 17,408 / 100\% \\
+Preemption events per run & 0 & 0 & 22 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\postmortemplot{workload_optimization/batching_scaling/throughput}
+\caption{With warmed reuse and a 256-token budget, increasing slots and
+clients together raised throughput. Four slots are the three-run control;
+the eight- and sixteen-slot points are one run each.}
+\label{fig:post-scaling}
+\end{figure}
+
+Eight slots increased throughput 48\% over four with no preemptions. At
+16 slots, throughput grew a further 14\% but median completion went from
+32.34 to 47.58 s. Even though queries reused most of their prompt, the
+growing replies needed their own cache blocks. The 16-slot server also
+reserved a smaller pool. In short chat, 24 slots used only 25.5\% of
+its pool; these application setups differ in context limit, reuse and
+reserved capacity, so this is not a test of reply length alone.
+Figure~\ref{fig:post-scaling} separates the repeated control from the
+one-off scaling runs.
+
+\begin{figure}[H]
+\centering
+\postmortemplot{workload_optimization/batching_scaling/end_to_end_latency}
+\caption{Larger batches lengthened individual replies. The eight- and
+sixteen-slot results are single runs.}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\postmortemplot{workload_optimization/batching_scaling/kv_cache_preemptions}
+\caption{At sixteen slots the reserved KV pool filled and vLLM recorded
+22 preemption events in one run.}
+\end{figure}
+
+\subsection{Eight-slot postmortems: 256 versus 512 tokens per step}
+Three fresh December 5 runs per budget, at eight slots and eight clients,
+held warmed reuse fixed. At 512 tokens the remaining uncached part of one
+prompt can fit into a single step if the scheduler has space. The
+question was whether that would improve responsiveness without costing
+throughput or cache headroom.
+
+\begin{table}[H]
+\centering\small
+\caption{Matched budget repetitions at eight slots, December 5.
+Each budget completed 96 requests without failures or cap hits.}
+\begin{tabularx}{\linewidth}{@{}Yrr@{}}
+\toprule
+Measure & 256 tokens & 512 tokens \\
+\midrule
+Combined output tokens/s (per-run range) & 322.68 (322.0--323.4) & 324.74 (323.3--327.5) \\
+Combined requests/s & 0.2372 & 0.2426 \\
+Client first text, p50 (range), ms & 262.6 (249.5--267.8) & 211.3 (207.3--211.4) \\
+Client first text, p95 (range), ms & 924.0 (919.9--1,043.4) & 888.7 (886.2--889.3) \\
+Client completion, p50 / p95 (s) & 32.22 / 38.63 & 31.43 / 37.28 \\
+Reserved KV tokens / peak occupancy & 22,528 / 65.0\% & 17,920 / 81.4\% \\
+Preemption events & 0 & 0 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\postmortemplot{workload_optimization/chunked_prefill/ttft}
+\caption{At eight slots and eight clients with warmed reuse, a 512-token
+budget reduced median first-text latency.}
+\label{fig:post-budget8}
+\end{figure}
+
+The p50 improvement was consistent (19.5\% by the headline medians;
+Figure~\ref{fig:post-budget8}).
+Throughput rose only 0.64\%, with overlapping run ranges, and the 512
+setting generated 1.6\% fewer output tokens. Treat the shorter completion
+times and higher requests/s accordingly. Runs were blocked by budget,
+with 512 tested first; p95 is only one of the slowest two requests in
+each run. Both budgets used roughly the same number of live KV slots at
+peak, but 256 retained more capacity for variation in request lengths.
+
+\begin{figure}[H]
+\centering
+\postmortemplot{workload_optimization/chunked_prefill/throughput}
+\caption{The 256- and 512-token settings had overlapping output
+throughput ranges across the repeated runs.}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\postmortemplot{workload_optimization/chunked_prefill/kv_cache_occupancy}
+\caption{At eight slots, the 512-token setting left less room in its
+smaller reserved KV pool.}
+\end{figure}
+
+\subsection{Postmortem overload: 30 clients, fixed offered burst}
+To separate the server slot limit from client concurrency, the burst
+experiment held the client at 30 requests in flight and changed only
+the intended server slot setting, from 4 to 8 to 12. The workload had
+32 requests, warmed reuse and a 256-token budget. Each setting ran three
+times, with a 300 s socket inactivity timeout so long queue waits could be
+observed. This is mostly a burst followed by a drain, not a steady-state
+test at a known arrival rate.
+
+\begin{table}[H]
+\centering\small
+\caption{Thirty-client burst, December 5. All 288 requests completed;
+output volume differed by less than 0.8\% across settings and there
+were no cap hits.}
+\begin{tabularx}{\linewidth}{@{}Yrrr@{}}
+\toprule
+Measure & 4 slots & 8 slots & 12 slots \\
+\midrule
+Combined output tokens/s & 216.89 & 318.64 & 378.95 \\
+Combined requests/s & 0.1611 & 0.2358 & 0.2794 \\
+Client first text, p50 / p95 (s) & 82.33 / 162.94 & 45.09 / 99.72 & 37.25 / 76.99 \\
+Client completion, p50 / p95 (s) & 108.67 / 187.68 & 80.60 / 130.35 & 76.13 / 111.75 \\
+Client completion, p99 (s) & 192.05 & 132.08 & 112.19 \\
+Mean server queue, run range (s) & 82.37--82.62 & 46.36--47.13 & 31.93--31.98 \\
+Peak sampled waiting requests & 26--27 & 26 & 26 \\
+Mean server ITL, run range (ms) & 17.76--17.78 & 23.66--23.84 & 27.58--27.90 \\
+Reserved KV tokens / peak occupancy & 22,528 / 37.9\% & 22,528 / 65.0\% & 17,920 / 100\% \\
+Preemption events, by run & 0, 0, 0 & 0, 0, 0 & 5, 5, 7 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\postmortemplot{overload_30_clients/throughput}
+\caption{At fixed client concurrency (three trials per setting), twelve
+slots drained the burst fastest.}
+\label{fig:post-overload}
+\end{figure}
+
+Twelve slots drained this burst fastest and produced the lowest end-to-end
+latencies, despite longer token gaps and a full KV pool. Over eight
+slots, throughput rose 19\% and p95 completion fell by 18.60 s: the
+shorter queue outweighed the slower streams. Eight slots avoided
+preemptions. Peak queue depth changed little because many requests
+arrived at once; the mean waiting count fell from 13.2--13.3 at four
+slots to 9.0--9.1 at twelve. Preemptions count events, not distinct
+requests or failures.
+
+Four slots under the burst delivered about the same throughput as the
+four-client combined-settings baseline (216.89 versus 218.60 tokens/s)
+but its median first text was 82.33 s instead of 195 ms. Although the
+comparison spans sessions, it illustrates why throughput alone can
+miss overload: additional users wait without increasing the amount of
+work the GPU completes each second. Figures~\ref{fig:post-overload},
+\ref{fig:post-queue}, and~\ref{fig:post-stream} show the user-facing and
+server-side results.
+
+\begin{figure}[H]
+\centering
+\postmortemplot{overload_30_clients/ttft}
+\caption{With thirty clients, more server slots reduced first-text
+latency across the measured percentiles.}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\postmortemplot{overload_30_clients/end_to_end_latency}
+\caption{Twelve slots also reduced the wait for the full reply.
+The p99 series summarises the slowest request from each run.}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\postmortemplot{overload_30_clients/queue_depth}
+\caption{Peak sampled depth barely changed as the server slot limit rose.
+The sampled mean fell as the burst drained faster.}
+\label{fig:post-queue}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\postmortemplot{overload_30_clients/server_prompt_timing}
+\caption{The mean server queue time fell despite an increase in mean
+prefill time. The panels use different units.}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\postmortemplot{overload_30_clients/tpot}
+\caption{Individual replies streamed more slowly with more active
+slots, as estimated from the client's streamed text.}
+\label{fig:post-stream}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\postmortemplot{overload_30_clients/server_itl}
+\caption{The mean vLLM inter-token gap also grew, even as the faster
+queue drain shortened total client waits.}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\postmortemplot{overload_30_clients/kv_cache_occupancy}
+\caption{At twelve slots, vLLM filled its smaller reserved pool.
+Occupancy is not device-wide VRAM use.}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\postmortemplot{overload_30_clients/kv_cache_preemptions}
+\caption{The twelve-slot server recorded five to seven preemptions per
+run. These are events, not failed or distinct requests.}
+\end{figure}
+\endgroup
+
+\subsection{Which settings fit which workload?}
+{\small
+\begin{tabularx}{\linewidth}{@{}p{0.23\linewidth}Y@{}}
+\toprule
+Serving goal & Candidate based on the measured workloads \\
+\midrule
+Responsive short chat & Start with four slots at four clients. At higher tested
+loads, 12 and 24 slots raised capacity with moderate latency increases;
+96 slots is not a responsive default for this workload. \\
+\addlinespace
+Warmed long-form batch & Eight slots with a 256-token budget for headroom;
+512 if typical first-text latency matters and the cache margin is
+acceptable. The four-slot baseline finished individual reports sooner
+at its lighter four-client load. \\
+\addlinespace
+Drain a queued burst & Twelve slots was fastest in the tested 30-client burst,
+but eight avoided preemptions. Even at twelve, 77 s p95 first text is not
+evidence of acceptable interactive service. \\
+\bottomrule
+\end{tabularx}}
+\clearpage
+
+\reportsection{Conclusion}{sec:conclusion}
+An 8 GB laptop GPU sufficed for both workloads once the model left room
+for runtime state. Measured allocations agreed with the calculated
+memory budget. At four chat clients, increasing the active slots from
+one to four gave the clearest controlled throughput gain and removed
+almost all queue delay. Warmed prefix reuse gave the largest first-text
+gain for postmortems. Larger prefill chunks helped first text, not
+generation throughput. At larger batches, fitting growing replies in
+the cache mattered alongside amortising weight reads.
+
+\textbf{Limits.} Quantisation was an enabler, not an isolated speed or
+quality test. There was no non-paged or unchunked control, matched engine
+test, or scored extraction workload. Most chats were capped; all
+postmortems shared one handbook. Repetitions check local repeatability,
+not variation across days, traffic mixes, or hardware. Automatic cache
+allocation sometimes changed. Closed-loop bursts and small tail samples
+do not establish a sustainable arrival rate or a service target.
+
+\textbf{Next tests.} Send realistic requests at fixed arrival rates and
+measure goodput against latency targets. Alternate configurations, hold
+cache capacity fixed where possible, and test cold and mixed prefixes.
+Use Nsight Systems to identify kernels, then Nsight Compute for device
+memory traffic and achieved rates. For structured extraction, score
+field correctness and schema validity as well as throughput.
+
+\appendix
+\reportsection{Reproduction and Evidence}{sec:repro}
+Run from the repository root. This WSL/Bash template uses the local image
+and cached public checkpoint. Set context, slot count and token budget
+for the comparison. See the startup logs for actual cache capacity and
+each \code{environment.txt} for exact commands, IDs, and input fingerprints.
+
+\begin{verbatim}
+# WSL/Bash (requires the cached checkpoint and image)
+ctx=2048; slots=1; budget=256
+docker run --rm --pull=never --gpus all --ipc=host \
+  -v "$HOME/.cache/huggingface:/root/.cache/huggingface" \
+  --env HF_HUB_OFFLINE=1 -p 127.0.0.1:8000:8000 vllm/vllm:v0.34.0 \
+  --model Qwen/Qwen3-4B-AWQ --dtype float16 --max-model-len "$ctx" \
+  --max-num-seqs "$slots" --max-num-batched-tokens "$budget" \
+  --gpu-memory-utilization 1.0
+\end{verbatim}
+
+Wait for \code{/health} and verify the loaded model at \code{/v1/models}.
+For short chat, do one four-client, four-request warmup (the same
+command with \code{--requests 4 --concurrency 4}), then three measured
+runs. For postmortems, use \code{ctx=8192}; the client supplies the
+one-output-token warmup. For the reuse-blocked comparisons use
+\code{--prefix-caching disabled}; for the fixed 30-client burst use
+\code{--concurrency 30 --timeout 300}.
+
+\begin{verbatim}
+# PowerShell, with the corresponding server running
+uv run benchmark_vllm.py --model Qwen/Qwen3-4B-AWQ `
+  --requests 100 --concurrency 4 --max-tokens 128 --seed 42
+
+uv run --locked benchmark_postmortem.py --model Qwen/Qwen3-4B-AWQ `
+  --prefix-caching enabled --concurrency 8 --requests 32 `
+  --max-tokens 2048 --seed 42
+\end{verbatim}
+\clearpage
+
+\subsection*{Evidence index}
+Paths are relative to the submitted codebase. Each experiment directory
+contains raw run logs; environment records and startup excerpts identify
+the software and confirm settings and allocations. The original cached
+Qwen revision was \nolinkurl{74d4bd2bd4bff9cafc9345221320bffb08b406a3};
+it was recorded rather than explicitly pinned at launch. Docker was
+29.9.3 for the chat baseline and 29.10.1 for the December burst; the
+archived vLLM image ID matched across these comparisons.
+
+{\small
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{0.23\linewidth}Y@{}}
+\toprule
+Evidence & Repository location \\
+\midrule
+Short-chat inputs & \nolinkurl{benchmark_workloads/short_chats/benchmark_prompts.txt} \\
+Postmortem inputs & \nolinkurl{benchmark_workloads/postmortem/} \\
+Chat control, logs and memory & \nolinkurl{benchmark_results/short_chats/2026-11-29-baseline/} \\
+Chat scaling & Under \nolinkurl{benchmark_results/short_chats/}, the
+\nolinkurl{2026-11-29-continuous-batching} directories (unsuffixed, \code{-12}, \code{-24}, \code{-96}) \\
+Warmed prefix comparison & Under \nolinkurl{benchmark_results/postmortem/}, the
+\nolinkurl{2026-11-29-prefix-caching-baseline} and \nolinkurl{2026-11-29-prefix-caching-enabled} directories \\
+Chunked-prefill sweep & Under \nolinkurl{benchmark_results/postmortem/}, the
+\nolinkurl{2026-12-04-chunked-prefill} directories (\code{-256}, \code{-512}, \code{-1024}) \\
+Combined baseline and scaling & Under \nolinkurl{benchmark_results/postmortem/}, the
+\nolinkurl{2026-12-04-workload-optimization-baseline} and
+\nolinkurl{2026-12-04-workload-optimization-scaling} directories \\
+Repeated eight-slot budgets & Under \nolinkurl{benchmark_results/postmortem/}, the
+\nolinkurl{2026-12-05-workload-optimization-batch8-budget256-repeats} and
+\nolinkurl{2026-12-05-workload-optimization-batch8-budget512-repeats} directories \\
+30-client burst & \nolinkurl{benchmark_results/postmortem/2026-12-05-overload-30-clients/} \\
+Plots and roofline notes & \nolinkurl{benchmark_plots/} and \nolinkurl{roofline_analysis.html} \\
+\bottomrule
+\end{tabularx}}
+
+\begin{thebibliography}{9}
+\small\raggedright
+\bibitem{journal} Rahul Chhiber. \emph{Local LLM Experiment Journal},
+through 29 November 2026. Project file \nolinkurl{local_llm_journal.md}.
+\bibitem{work} Rahul Chhiber. \emph{Work Report: High-Performance LLM
+Inference and Serving}, 29 November--5 December 2026. Project file
+\nolinkurl{work_report.md}; see the evidence index above for raw results.
+\bibitem{model} Qwen. \href{https://huggingface.co/Qwen/Qwen3-4B-AWQ/blob/74d4bd2bd4bff9cafc9345221320bffb08b406a3/config.json}
+{\emph{Qwen3-4B-AWQ checkpoint configuration}}. Tensor header and
+runtime details archived in \nolinkurl{model-memory-evidence.txt}.
+\bibitem{paged} W. Kwon et al. \href{https://doi.org/10.1145/3600006.3613165}
+{\emph{Efficient Memory Management for Large Language Model Serving with
+PagedAttention}}. SOSP, 2023.
+\bibitem{roof} S. Williams, A. Waterman and D. Patterson.
+\href{https://doi.org/10.1145/1498765.1498785}{\emph{Roofline: An
+Insightful Visual Performance Model for Multicore Architectures}}.
+Communications of the ACM, 2009.
+\bibitem{nvidia} NVIDIA. \href{https://www.nvidia.com/en-us/geforce/laptops/compare/}
+{\emph{GeForce Laptop GPU Specifications}} and
+\href{https://images.nvidia.com/aem-dam/Solutions/geforce/ada/nvidia-ada-gpu-architecture.pdf}
+{\emph{Ada GPU Architecture}}, v2.02. The dense per-core Tensor Core
+rate is inferred from Appendix A's 165.2 TFLOP/s across 512 cores at 2.52 GHz.
+\bibitem{bandwidth} Notebookcheck.
+\href{https://www.notebookcheck.net/NVIDIA-GeForce-RTX-4060-Laptop-GPU-Benchmarks-and-Specs.675692.0.html}
+{\emph{NVIDIA GeForce RTX 4060 Laptop GPU Benchmarks and Specs}}.
+Memory data rate and theoretical bandwidth.
+\end{thebibliography}
+\end{document}

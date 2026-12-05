@@ -50,6 +50,8 @@ class Run:
     queue_ms: float
     kv_mean: float
     kv_peak: float
+    waiting_mean: float
+    waiting_peak: float
 
     @property
     def workload(self):
@@ -107,10 +109,13 @@ def parse_run(path):
     kv_mean, kv_peak = map(float, field(
         rf"^    KV cache occupied: mean ({NUMBER}), peak ({NUMBER}) %$"
     ))
+    waiting_mean, waiting_peak = map(float, field(
+        rf"^    Waiting: mean ({NUMBER}), peak ({NUMBER}) requests$"
+    ))
     return Run(concurrency, requests, float(seconds), prompt_tokens, output_tokens, cap_hits,
                prefix_hits, prefix_queries, output_cap, seed, percentiles("Time to first text (TTFT)", "ms"),
                percentiles("End-to-end latency", "ms"), percentiles("Client TPOT estimate", "ms/token"),
-               float(itl), float(prefill), float(queue), kv_mean, kv_peak)
+               float(itl), float(prefill), float(queue), kv_mean, kv_peak, waiting_mean, waiting_peak)
 
 
 def read_kv_capacity(startup):

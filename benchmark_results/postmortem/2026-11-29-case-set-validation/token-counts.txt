@@ -1,0 +1,37 @@
+﻿Recorded: 2026-11-29T23:02:15.7830054+05:30
+Tokenization only; no chat completions or performance measurements.
+Command (PowerShell): uv run --locked validate_postmortem.py --case-set all --count-only
+
+System text: 1975 tokens; shared formatted prefix: 1989 tokens; server context: 8192 tokens
+accessibility-transcript-backlog: 2292 formatted prompt tokens, 4340 with the output budget
+account-settings-save: 2295 formatted prompt tokens, 4343 with the output budget
+analytics-hourly-gap: 2318 formatted prompt tokens, 4366 with the output budget
+api-gateway-upstream-timeout: 2291 formatted prompt tokens, 4339 with the output budget
+cache-refresh-regression: 2290 formatted prompt tokens, 4338 with the output budget
+calendar-sync-delay: 2286 formatted prompt tokens, 4334 with the output budget
+catalog-price-display: 2278 formatted prompt tokens, 4326 with the output budget
+checkout-latency: 2369 formatted prompt tokens, 4417 with the output budget
+document-preview-capacity: 2292 formatted prompt tokens, 4340 with the output budget
+event-stream-lag: 2292 formatted prompt tokens, 4340 with the output budget
+feature-flags-stale-config: 2293 formatted prompt tokens, 4341 with the output budget
+image-transform-backlog: 2298 formatted prompt tokens, 4346 with the output budget
+inventory-report-delay: 2369 formatted prompt tokens, 4417 with the output budget
+invoice-export-duplicates: 2295 formatted prompt tokens, 4343 with the output budget
+mobile-home-feed-latency: 2290 formatted prompt tokens, 4338 with the output budget
+notification-backlog: 2355 formatted prompt tokens, 4403 with the output budget
+pdf-export-latency: 2286 formatted prompt tokens, 4334 with the output budget
+public-status-refresh: 2292 formatted prompt tokens, 4340 with the output budget
+queue-worker-drain: 2282 formatted prompt tokens, 4330 with the output budget
+recipient-preferences-delay: 2290 formatted prompt tokens, 4338 with the output budget
+recommendation-staleness: 2288 formatted prompt tokens, 4336 with the output budget
+regional-routing-latency: 2291 formatted prompt tokens, 4339 with the output budget
+report-download-throttling: 2276 formatted prompt tokens, 4324 with the output budget
+scheduled-backup-overrun: 2307 formatted prompt tokens, 4355 with the output budget
+search-autocomplete-fallback: 2279 formatted prompt tokens, 4327 with the output budget
+search-index-lag: 2308 formatted prompt tokens, 4356 with the output budget
+shipment-webhook-delay: 2281 formatted prompt tokens, 4329 with the output budget
+subscription-renewal-retries: 2279 formatted prompt tokens, 4327 with the output budget
+support-attachment-upload: 2278 formatted prompt tokens, 4326 with the output budget
+video-preview-delay: 2283 formatted prompt tokens, 4331 with the output budget
+warehouse-dispatch-status: 2288 formatted prompt tokens, 4336 with the output budget
+warehouse-label-printing: 2277 formatted prompt tokens, 4325 with the output budget

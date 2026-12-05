@@ -1,0 +1,61 @@
+{
+  "model": "Qwen/Qwen3-4B-AWQ",
+  "context_tokens": 8192,
+  "max_output_tokens": 2048,
+  "system_tokens": 1975,
+  "system_text_sha256": "25266b12c536e4fd20a4f5113bd204754d6f2ee1be8b823fdc25f0493ac8cea4",
+  "common_formatted_prefix_tokens": 1989,
+  "cases": [
+    {
+      "id": "checkout-latency",
+      "formatted_prompt_tokens": 2369,
+      "reported_prompt_tokens": 2369,
+      "completion_tokens": 1252,
+      "finish_reason": "stop",
+      "headings_match": false,
+      "headings_found": [
+        "1. Executive Summary",
+        "2. Impact and Scope",
+        "3. Timeline",
+        "4. What the Evidence Supports",
+        "5. Response and Recovery",
+        "6. Corrective Actions",
+        "7. Open Questions and Verification"
+      ]
+    },
+    {
+      "id": "inventory-report-delay",
+      "formatted_prompt_tokens": 2369,
+      "reported_prompt_tokens": 2369,
+      "completion_tokens": 1388,
+      "finish_reason": "stop",
+      "headings_match": false,
+      "headings_found": [
+        "1. Executive Summary",
+        "2. Impact and Scope",
+        "3. Timeline",
+        "4. What the Evidence Supports",
+        "5. Response and Recovery",
+        "6. Corrective Actions",
+        "7. Open Questions and Verification"
+      ]
+    },
+    {
+      "id": "notification-backlog",
+      "formatted_prompt_tokens": 2355,
+      "reported_prompt_tokens": 2355,
+      "completion_tokens": 1257,
+      "finish_reason": "stop",
+      "headings_match": false,
+      "headings_found": [
+        "1. Executive summary",
+        "2. Impact and scope",
+        "3. Timeline",
+        "4. What the evidence supports",
+        "5. Response and recovery",
+        "6. Corrective actions",
+        "7. Open questions and verification"
+      ]
+    }
+  ]
+}

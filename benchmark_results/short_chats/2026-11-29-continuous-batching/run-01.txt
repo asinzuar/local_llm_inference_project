@@ -1,0 +1,38 @@
+﻿Started: 2026-11-29T20:38:38.2756545+05:30
+Command (PowerShell): uv run benchmark_vllm.py --model Qwen/Qwen3-4B-AWQ --concurrency 4 --requests 100 --max-tokens 128 --seed 42
+
+Qwen/Qwen3-4B-AWQ: 100 requests drawn from 100 unique prompts, up to 4 in flight, max 128 output tokens per request, seed 42
+Prefix caching: unique salt per request
+
+Completed 100/100; failed 0; wall time 40.91 s
+Throughput: 2.44 successful req/s; 305.9 output tokens/s (aggregate)
+Tokens: 2518 prompt + 12517 output; 93 responses hit max-tokens
+End-to-end latency: mean 1603.4, p50 1635.2, p95 1656.8, p99 1657.9, max 1658.5 ms (n=100)
+Time to first text (TTFT): mean 53.6, p50 52.2, p95 73.7, p99 76.0, max 76.2 ms (n=100)
+Client TPOT estimate: mean 12.5, p50 12.5, p95 12.6, p99 12.6, max 12.6 ms/token (n=100)
+
+Server-side metrics (/metrics, before/after deltas):
+  TTFT: mean 43.81 ms, p95 ~63.33 ms (n=100)
+  End-to-end: mean 1593.89 ms, p95 ~1973.40 ms (n=100)
+  Queue: mean 0.01 ms, p95 <=300.00 ms (first bucket) (n=100)
+  Inference: mean 1581.18 ms, p95 ~1973.40 ms (n=100)
+  Prefill: mean 31.25 ms, p95 <=300.00 ms (first bucket) (n=100)
+  Decode: mean 1549.93 ms, p95 ~1973.40 ms (n=100)
+  Inter-token: mean 12.48 ms, p95 ~24.25 ms (n=12417)
+  Tokens: 2518 prompt + 12517 output (305.9 output tokens/s over client wall time)
+  Prefix cache: 0 hit / 2518 queried tokens (0.0% hit rate)
+  Live gauges (187 scrapes during the test):
+    Running: mean 3.8, peak 4.0 requests
+    Waiting: mean 0.0, peak 0.0 requests
+    KV cache occupied: mean 2.0, peak 3.4 %
+
+GPU 0: 73 device-wide samples
+GPU utilization: mean 97.3, p50 99.0, p95 99.0, max 100.0 % (n=73)
+Memory activity: mean 98.4, p50 100.0, p95 100.0, max 100.0 % (n=73)
+VRAM used: mean 6008.8, p50 6009.0, p95 6009.0, max 6009.0 MiB (n=73)
+Power draw: mean 73.0, p50 74.0, p95 74.9, max 76.0 W (n=73)
+Temperature: mean 58.2, p50 58.8, p95 61.2, max 61.5 deg C (n=73)
+Total VRAM: 8188 MiB
+
+Finished: 2026-11-29T20:39:19.4669812+05:30
+Exit code: 0

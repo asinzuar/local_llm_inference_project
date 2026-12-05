@@ -1,0 +1,38 @@
+﻿Started: 2026-11-29T21:31:11.7055383+05:30
+Command (PowerShell): uv run benchmark_vllm.py --model Qwen/Qwen3-4B-AWQ --concurrency 12 --requests 100 --max-tokens 128 --seed 42
+
+Qwen/Qwen3-4B-AWQ: 100 requests drawn from 100 unique prompts, up to 12 in flight, max 128 output tokens per request, seed 42
+Prefix caching: unique salt per request
+
+Completed 100/100; failed 0; wall time 15.53 s
+Throughput: 6.44 successful req/s; 806.0 output tokens/s (aggregate)
+Tokens: 2518 prompt + 12517 output; 93 responses hit max-tokens
+End-to-end latency: mean 1737.1, p50 1775.9, p95 1794.0, p99 1794.3, max 1805.5 ms (n=100)
+Time to first text (TTFT): mean 96.7, p50 101.4, p95 138.6, p99 140.4, max 156.8 ms (n=100)
+Client TPOT estimate: mean 13.2, p50 13.2, p95 13.5, p99 13.6, max 13.6 ms/token (n=100)
+
+Server-side metrics (/metrics, before/after deltas):
+  TTFT: mean 86.71 ms, p95 ~229.17 ms (n=100)
+  End-to-end: mean 1726.90 ms, p95 ~1973.40 ms (n=100)
+  Queue: mean 0.02 ms, p95 <=300.00 ms (first bucket) (n=100)
+  Inference: mean 1704.06 ms, p95 ~1973.40 ms (n=100)
+  Prefill: mean 63.85 ms, p95 <=300.00 ms (first bucket) (n=100)
+  Decode: mean 1640.21 ms, p95 ~1973.40 ms (n=100)
+  Inter-token: mean 13.21 ms, p95 ~24.33 ms (n=12417)
+  Tokens: 2518 prompt + 12517 output (806.0 output tokens/s over client wall time)
+  Prefix cache: 0 hit / 2518 queried tokens (0.0% hit rate)
+  Live gauges (71 scrapes during the test):
+    Running: mean 10.8, peak 12.0 requests
+    Waiting: mean 0.0, peak 0.0 requests
+    KV cache occupied: mean 7.3, peak 12.5 %
+
+GPU 0: 28 device-wide samples
+GPU utilization: mean 95.4, p50 99.0, p95 99.0, max 99.0 % (n=28)
+Memory activity: mean 94.6, p50 100.0, p95 100.0, max 100.0 % (n=28)
+VRAM used: mean 5449.0, p50 5449.0, p95 5449.0, max 5449.0 MiB (n=28)
+Power draw: mean 79.7, p50 82.8, p95 84.0, max 84.4 W (n=28)
+Temperature: mean 60.4, p50 60.6, p95 62.2, max 62.3 deg C (n=28)
+Total VRAM: 8188 MiB
+
+Finished: 2026-11-29T21:31:27.5183971+05:30
+Exit code: 0

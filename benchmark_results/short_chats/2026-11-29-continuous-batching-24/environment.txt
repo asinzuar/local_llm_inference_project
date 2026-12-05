@@ -1,0 +1,34 @@
+﻿Recorded: 2026-11-29T21:42:25.5044621+05:30
+Control before switch: /vllm-qwen3-4b-batch12 bb543b0789fb64ef161970c9a396d2652d514e126d7d25a5dfddaf5bfc7b2774 running 2026-11-29T15:58:53.501151866Z vllm/vllm:v0.34.0 sha256:20fdb089454afbb324efa4110a2c025ff7b27cc1a086e07aa580b18df8ad1ce1 ["--model","Qwen/Qwen3-4B-AWQ","--dtype","float16","--max-model-len","2048","--max-num-seqs","12","--max-num-batched-tokens","256","--gpu-memory-utilization","1.0"] {"8000/tcp":[{"HostIp":"127.0.0.1","HostPort":"8000"}]} host [{"Capabilities":[["gpu"]],"Count":-1,"DeviceIDs":null,"Driver":"","Options":{}}] [{"Destination":"/root/.cache/huggingface","Mode":"","Propagation":"rprivate","RW":true,"Source":"/home/rahul/.cache/huggingface","Type":"bind"}]
+Confirmed cached image: sha256:20fdb089454afbb324efa4110a2c025ff7b27cc1a086e07aa580b18df8ad1ce1
+Confirmed cached Hugging Face main ref: 74d4bd2bd4bff9cafc9345221320bffb08b406a3
+GPU before switch:
+name, driver_version, memory.total [MiB], memory.used [MiB], temperature.gpu
+NVIDIA GeForce RTX 4060 Laptop GPU, 621.40, 8188 MiB, 5449 MiB, 39.07
+Command (PowerShell): docker stop vllm-qwen3-4b-batch12
+Stopped at 2026-11-29T21:42:29.9861377+05:30: vllm-qwen3-4b-batch12
+Command (PowerShell with WSL Docker): wsl -d Ubuntu-26.04 -e docker run -d --pull=never --name vllm-qwen3-4b-batch24 --gpus all -v /home/rahul/.cache/huggingface:/root/.cache/huggingface --env HF_HUB_OFFLINE=1 -p 127.0.0.1:8000:8000 --ipc=host vllm/vllm:v0.34.0 --model Qwen/Qwen3-4B-AWQ --dtype float16 --max-model-len 2048 --max-num-seqs 24 --max-num-batched-tokens 256 --gpu-memory-utilization 1.0
+Started at 2026-11-29T21:42:33.1520369+05:30: 6c5a91ebb903ba653d5b25b2867933ddcb90da86f09cf4cfd78c153e27bad877
+Ready at: 2026-11-29T21:44:16.1441500+05:30
+Variant used for runs: /vllm-qwen3-4b-batch24 6c5a91ebb903ba653d5b25b2867933ddcb90da86f09cf4cfd78c153e27bad877 running 2026-11-29T16:12:30.353057415Z vllm/vllm:v0.34.0 sha256:20fdb089454afbb324efa4110a2c025ff7b27cc1a086e07aa580b18df8ad1ce1 ["--model","Qwen/Qwen3-4B-AWQ","--dtype","float16","--max-model-len","2048","--max-num-seqs","24","--max-num-batched-tokens","256","--gpu-memory-utilization","1.0"] {"8000/tcp":[{"HostIp":"127.0.0.1","HostPort":"8000"}]} host [{"Capabilities":[["gpu"]],"Count":-1,"DeviceIDs":null,"Driver":"","Options":{}}] [{"Destination":"/root/.cache/huggingface","Mode":"","Propagation":"rprivate","RW":true,"Source":"/home/rahul/.cache/huggingface","Type":"bind"}]
+PowerShell: 5.1.26100.9818
+Host: Microsoft Windows 10.0.26300 
+WSL2 container kernel: 6.18.58.1-microsoft-standard-WSL2
+Docker client 29.9.3; server 29.9.3
+uv 0.11.7 (9d177269e 2026-04-15 x86_64-pc-windows-msvc)
+Python 3.14.4
+vLLM /version: {"version":"0.34.0"}
+Served models: {"id":"Qwen/Qwen3-4B-AWQ","root":"Qwen/Qwen3-4B-AWQ","max_model_len":2048}
+Cached Hugging Face main ref in offline mode: 74d4bd2bd4bff9cafc9345221320bffb08b406a3
+GPU before warmup:
+name, driver_version, memory.total [MiB], memory.used [MiB], temperature.gpu
+NVIDIA GeForce RTX 4060 Laptop GPU, 621.40, 8188 MiB, 5375 MiB, 41.65
+SHA-256 of client script, prompt set, and dependency lock:
+F7DFC5EB76707666E2BFD3AA43E7B54322230BE3A4EF340BC8D448B2F9CBF9C0  benchmark_vllm.py
+A8585DE955426029FB703C3F12ADAB6B27C83068210104905007855AC59222AD  benchmark_prompts.txt
+CFC952B189ED02B92D66B8D37A81B08747234346561163AC15F417AD8D5C0082  uv.lock
+
+Verified unchanged variant container at 2026-11-29T21:44:50.1533619+05:30
+GPU after final run:
+name, driver_version, memory.total [MiB], memory.used [MiB], temperature.gpu
+NVIDIA GeForce RTX 4060 Laptop GPU, 621.40, 8188 MiB, 5401 MiB, 56.71

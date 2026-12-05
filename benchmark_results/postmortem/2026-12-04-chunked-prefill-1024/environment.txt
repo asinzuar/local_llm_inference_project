@@ -1,0 +1,66 @@
+﻿Recorded: 2026-12-04T21:31:20.5664883+05:30
+512-token server before switch: /vllm-qwen3-4b-postmortem-8k-budget512 8a005f68cf44b527ddc9aece34858e50e268311adab70fa4e44d36399924cabd running 2026-12-04T15:40:22.311759308Z vllm/vllm:v0.34.0 sha256:20fdb089454afbb324efa4110a2c025ff7b27cc1a086e07aa580b18df8ad1ce1 ["--model","Qwen/Qwen3-4B-AWQ","--dtype","float16","--max-model-len","8192","--max-num-seqs","4","--max-num-batched-tokens","512","--gpu-memory-utilization","1.0"] {"8000/tcp":[{"HostIp":"127.0.0.1","HostPort":"8000"}]}
+Cached checkpoint ref (offline server): 74d4bd2bd4bff9cafc9345221320bffb08b406a3
+Stop command (PowerShell): docker stop vllm-qwen3-4b-postmortem-8k-budget512
+Launch (PowerShell with WSL Docker): wsl -d Ubuntu-26.04 -e docker run -d --pull=never --name vllm-qwen3-4b-postmortem-8k-budget1024 --gpus all -v /home/rahul/.cache/huggingface:/root/.cache/huggingface --env HF_HUB_OFFLINE=1 -p 127.0.0.1:8000:8000 --ipc=host vllm/vllm:v0.34.0 --model Qwen/Qwen3-4B-AWQ --dtype float16 --max-model-len 8192 --max-num-seqs 4 --max-num-batched-tokens 1024 --gpu-memory-utilization 1.0
+Measured command (PowerShell): uv run --locked benchmark_postmortem.py --model Qwen/Qwen3-4B-AWQ --prefix-caching disabled --concurrency 4 --requests 32 --max-tokens 2048 --seed 42
+One unmeasured one-output-token warmup before each repetition; unique salts prevent cross-request prefix reuse.
+Verified client, lockfile, and prompt hashes against ../2026-12-04-chunked-prefill-512/environment.txt.
+Stopped at 2026-12-04T21:31:24.7789213+05:30: vllm-qwen3-4b-postmortem-8k-budget512
+Started at 2026-12-04T21:31:27.6534962+05:30: e1b8b4d7ed3e47a6efce29db1528e79ec01b458ea247737d22440b84672509bd
+Ready at: 2026-12-04T21:33:33.6827373+05:30
+Container: /vllm-qwen3-4b-postmortem-8k-budget1024 e1b8b4d7ed3e47a6efce29db1528e79ec01b458ea247737d22440b84672509bd running 2026-12-04T16:01:25.499037988Z vllm/vllm:v0.34.0 sha256:20fdb089454afbb324efa4110a2c025ff7b27cc1a086e07aa580b18df8ad1ce1 ["--model","Qwen/Qwen3-4B-AWQ","--dtype","float16","--max-model-len","8192","--max-num-seqs","4","--max-num-batched-tokens","1024","--gpu-memory-utilization","1.0"] {"8000/tcp":[{"HostIp":"127.0.0.1","HostPort":"8000"}]}
+vLLM /version: {"version":"0.34.0"}
+Served models: {"id":"Qwen/Qwen3-4B-AWQ","root":"Qwen/Qwen3-4B-AWQ","max_model_len":8192}
+PowerShell: 5.1.26100.9818
+Host: Microsoft Windows 10.0.26300 
+WSL2 container kernel: 6.18.58.1-microsoft-standard-WSL2
+Docker client 29.10.1; server 29.10.1
+uv 0.11.7 (9d177269e 2026-04-15 x86_64-pc-windows-msvc)
+Python 3.14.4
+GPU before the first repetition:
+name, driver_version, memory.total [MiB], memory.used [MiB], temperature.gpu
+NVIDIA GeForce RTX 4060 Laptop GPU, 621.40, 8188 MiB, 5367 MiB, 45.84
+SHA-256 of clients, lockfile, system prompt, and cases:
+BDCDC6B307C8138D34320E953B081D0FFF0D84074F037D3E6E05E416AA73F30A  benchmark_postmortem.py
+F5D1959A2462FCD0EE5F174A501828B5E906102E675C3730FEB945CA4F59D8C7  benchmark_vllm.py
+9E8633A48BB268C6B09CB769C28C15214476205940ACC4A757801EC75BD95693  validate_postmortem.py
+6A9B228B56B605D92377CD6C7B6C83D93AEFE330F31D002AEE3406AA3F85D178  uv.lock
+B470FD18C6A695C9859EBF92655F07D73464FFF5E6FD017E2E9632555CF22871  system_prompt.md
+F3C1F08E3FE5ED5A2F533CC918D0EF672040E609B47F7C4DC0171DD642477D29  cases/accessibility-transcript-backlog.md
+37189A5E00B5FDA915671B85C56C9588737BCF31B105AB77E96A123473A44321  cases/account-settings-save.md
+3D892E618B35DC3C67616FB8C36B27393B1B39A1B571D8BDEEDDA737F711695D  cases/analytics-hourly-gap.md
+8E024CAA22FAE873BB1948FCAE79970115FD3B08F6AB327CB6DCA14ACC0BD191  cases/api-gateway-upstream-timeout.md
+9462D5C0A9A873F0BEDD091AB0755A40BC2A26C11EFED280FE15F3E6FA1AC643  cases/cache-refresh-regression.md
+16D49FD7C8252B50303F7534BFE0944FF138819EA9154C261EE7378EA787C3F7  cases/calendar-sync-delay.md
+42DE7D5029452B4E07605A5AC64FDA323E7B5D94E72B35947F36ADBD683D7827  cases/catalog-price-display.md
+CAB1DE14E5FBAFC1D6A0B931E5CF87000911B8CE5216809AE5A8B8D3F40F6744  cases/checkout-latency.md
+E8318C3CC67679DF7181C9F9EB39FC97299929ECD10CE3E4BBFB3AB4DB9DA3EE  cases/document-preview-capacity.md
+CF4117BE64C3662B1E3D866E0113EBDF5F6E6A5308171062702450312040482F  cases/event-stream-lag.md
+22430FD4B285DC7355A2623A6E5C173D2D7FE6CD09CB39A2E8FC85CD90D63523  cases/feature-flags-stale-config.md
+2CF64BA94B2A15795A520BF29EB47D03BF8596F89029A1F837A585953C5D8ADB  cases/image-transform-backlog.md
+A63AE4F51BB3624E85AD3EE04CB1BEACE6E19F5AE5C607BECC9F6002DCF71CEF  cases/inventory-report-delay.md
+22219C48FE853CD0375B4594809983F5AAACBBA361B09403B9B593E6E66A4244  cases/invoice-export-duplicates.md
+00E6F2604803AFB5C4DEA5884EB546E2BEE699975C423C5D39FE443A0AF07B63  cases/mobile-home-feed-latency.md
+A876835AEA43D992F45D7F78AA2A74935AD004E44E476F672B4E60E78FE03CC3  cases/notification-backlog.md
+EE0575401D9D5F09FED7EEB5CCA5EC50E8590EFD7DA33D594519499D77CCCBC3  cases/pdf-export-latency.md
+0A82A4D4BAA9C147B7A98BE0BB151A0A0312A9EC38786CCD4F40FEC3C07F0E0E  cases/public-status-refresh.md
+CBE84DFC7268A5F280550D9071969329A5BEB204473CD3B9BFCC2AC6AECEA8D5  cases/queue-worker-drain.md
+B02B4EE95E2933DCFCEBB8C7C124F38D6429709350B01D863A257690707D582D  cases/recipient-preferences-delay.md
+CE228CB2738A1FBA625E12D252724B5A6BED6E6E4DC96689F0A2FFE2E768DC03  cases/recommendation-staleness.md
+0966B7629D896F64CB6AB36BF61A4E4DA85D885C7B136B0B814F307765A5B6C4  cases/regional-routing-latency.md
+9BAA0FDCE434EBA631348270503D752F6B0C63F9FDBA942FE4A3B664C3FAD622  cases/report-download-throttling.md
+E8BF3BDF05C7CA09722B993D2343B2B29BDABF3B5EE9F5FDE7620EB89787C1CD  cases/scheduled-backup-overrun.md
+68BA93D3F7AF1A25CB95682D933071B7000851701928264C1909C5A13470FC61  cases/search-autocomplete-fallback.md
+044B3AEBBDEDFA0A0CC6D05CEB86AC73DE29CA9DB7EE1BB05707CCCBAF295779  cases/search-index-lag.md
+2ACAB5CC2CAE0090E24D87E7CD80D5C4B654E5152F7C00BCAA8315556C0C6FB5  cases/shipment-webhook-delay.md
+0BBF9E7F2F9DF4A97072CA645BE8913659B3DDD7E20CFE36A549E16BF5551A44  cases/subscription-renewal-retries.md
+3935B16706F9D44E6463285AD1237DFE04A7F1E50E4576EA24D4E76790240F1B  cases/support-attachment-upload.md
+74838446E271441EEEF69B5FBFD0240522E3A26192CB7DD641951BB34BE7C236  cases/video-preview-delay.md
+DA2900060B82C6EDFDE23B71C9DFF9ECD7CE6D7BA3E6946C14A57EBA601EE078  cases/warehouse-dispatch-status.md
+A8E13DF42A676E1788B29F6D82C7093E0EA1B467533C7BF383661EFB8E4D420F  cases/warehouse-label-printing.md
+
+Verified unchanged container at 2026-12-04T21:45:26.4891631+05:30
+GPU after the final run:
+name, driver_version, memory.total [MiB], memory.used [MiB], temperature.gpu
+NVIDIA GeForce RTX 4060 Laptop GPU, 621.40, 8188 MiB, 5481 MiB, 64.14

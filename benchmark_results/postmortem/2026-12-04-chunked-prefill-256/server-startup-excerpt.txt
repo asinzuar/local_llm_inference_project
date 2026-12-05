@@ -1,0 +1,12 @@
+﻿Selected lines from: docker logs --since 2026-12-04T15:20:16.644848949Z vllm-qwen3-4b-postmortem-8k
+
+(APIServer pid=1) INFO 12-04 15:20:41 [scheduler.py:354] Chunked prefill is enabled with max_num_batched_tokens=256.
+(EngineCore pid=68) INFO 12-04 15:21:02 [__init__.py:949] Using MarlinLinearKernel for mixed-precision linear
+(EngineCore pid=68) INFO 12-04 15:21:02 [auto_awq.py:457] Using MarlinLinearKernel for AutoAWQMarlinLinearMethod
+(EngineCore pid=68) INFO 12-04 15:21:04 [flash_attn.py:1131] Using FlashAttention version 2
+(EngineCore pid=68) INFO 12-04 15:21:25 [model_runner.py:441] Model loading took 2.5 GiB memory and 22.912410 seconds
+(EngineCore pid=68) INFO 12-04 15:21:29 [monitor.py:62] [backbone] torch.compile took 1.26 s in total
+(EngineCore pid=68) INFO 12-04 15:21:32 [gpu_worker.py:795] Available KV cache memory: 5.39 GiB
+(EngineCore pid=68) INFO 12-04 15:21:36 [model_runner.py:1216] Graph capturing finished in 1 secs, took 0.04 GiB
+(EngineCore pid=68) INFO 12-04 15:21:42 [extensible_kv_cache.py:693] Memory after warmup: 4.18 GiB free, 0.07 GiB committed to the KV cache, 0.09 GiB kept for transient activations (0.08 GiB allocated at peak, 0.09 GiB of torch reservation growth); 352 KV cache blocks (3.09 GiB) fit within the requested 8.0 GiB. Torch may reserve up to 3.26 GiB.
+(EngineCore pid=68) INFO 12-04 15:21:42 [kv_cache_utils.py:1168] GPU KV cache size: 22,528 tokens, Maximum concurrency for 8,192 tokens per request: 2.75x

@@ -1,0 +1,14 @@
+﻿Selected lines from: docker logs --since 2026-11-29T15:07:05.01355569Z vllm-qwen3-4b-batch4
+Filtered to the startup for the process used during the benchmark (see environment.txt).
+
+(EngineCore pid=55) INFO 11-29 15:07:54 [__init__.py:949] Using MarlinLinearKernel for mixed-precision linear
+(EngineCore pid=55) INFO 11-29 15:07:54 [auto_awq.py:457] Using MarlinLinearKernel for AutoAWQMarlinLinearMethod
+(EngineCore pid=55) INFO 11-29 15:07:55 [cuda.py:549] Using FLASH_ATTN attention backend out of potential backends: ['FLASH_ATTN', 'FLASHINFER', 'TRITON_ATTN', 'FLEX_ATTENTION'].
+(EngineCore pid=55) INFO 11-29 15:07:55 [flash_attn.py:1131] Using FlashAttention version 2
+(EngineCore pid=55) INFO 11-29 15:08:13 [model_runner.py:441] Model loading took 2.5 GiB memory and 19.607038 seconds
+(EngineCore pid=55) INFO 11-29 15:08:18 [decorators.py:326] [backbone] Directly load AOT compilation from path /root/.cache/vllm/torch_compile_cache/torch_aot_compile/b935420aedbbf9224a4d8a60d8ba7df8dc0a676158b49f78e1cf49b789f45c69/rank_0_0/model
+(EngineCore pid=55) INFO 11-29 15:08:18 [monitor.py:62] [backbone] torch.compile took 0.82 s in total
+(EngineCore pid=55) INFO 11-29 15:08:20 [gpu_worker.py:795] Available KV cache memory: 5.39 GiB
+(EngineCore pid=55) INFO 11-29 15:08:22 [model_runner.py:1216] Graph capturing finished in 1 secs, took 0.04 GiB
+(EngineCore pid=55) INFO 11-29 15:08:24 [extensible_kv_cache.py:693] Memory after warmup: 4.18 GiB free, 0.07 GiB committed to the KV cache, 0.09 GiB kept for transient activations (0.08 GiB allocated at peak, 0.09 GiB of torch reservation growth); 352 KV cache blocks (3.09 GiB) fit within the requested 8.0 GiB. Torch may reserve up to 3.26 GiB.
+(EngineCore pid=55) INFO 11-29 15:08:24 [kv_cache_utils.py:1168] GPU KV cache size: 22,528 tokens, Maximum concurrency for 2,048 tokens per request: 11.00x
