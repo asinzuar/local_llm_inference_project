@@ -7,7 +7,7 @@ The core capstone and its [README plan](README.md#plan) are complete. The final 
 - [Work report](work_report.md) is the chronological record of decisions, methods, results, and limitations. Preserve the [early experiment journal](local_llm_journal.md) and its original dates as a separate source.
 - [Benchmark inputs](benchmark_workloads/), [raw results](benchmark_results/), and [plots](benchmark_plots/) are the evidence. Keep existing logs and baselines intact; put new trials in separate dated result directories.
 - [project_report.tex](project_report.tex) is the final report source; use the [README build instructions](README.md#build-the-project-report) to regenerate the PDF. The presentation is `presentation.pptx`, with `build_presentation.py` as its generator. Treat the report and deck as finished deliverables; update them only when requested, and preserve manual edits.
-- The [course guidelines](<HPC Capstone Project – Submission & Evaluation Guidelines.md>) define the deliverables. Favor defensible analysis over headline numbers, and explain unfamiliar terms and trade-offs in plain language.
+- Favor defensible analysis over headline numbers, and explain unfamiliar terms and trade-offs in plain language.
 
 ## Remaining work: stretch goals only
 
