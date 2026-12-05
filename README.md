@@ -13,7 +13,10 @@ On Windows, install MiKTeX if needed:
 winget install --id MiKTeX.MiKTeX --exact
 ```
 
-Open a new PowerShell window after installing MiKTeX. From the repository root, if `benchmark_plots/postmortem/overload_30_clients/` is missing, regenerate those plots from the archived runs with `uv run --locked plot_postmortem_results.py --suite overload`.
+Open a new PowerShell window after installing MiKTeX. If either plot set is missing, regenerate it from the archived runs from the repository root:
+
+- Short-chat scaling: `uv run --locked plot_benchmark_results.py`
+- Postmortem overload: `uv run --locked plot_postmortem_results.py --suite overload`
 
 Build the PDF from the repository root:
 
@@ -36,7 +39,6 @@ The second pass resolves cross-references. The PDF is written to `build/project_
 - Calculate the model memory budget from the published model details and compare with the real test stats to see if they match
 - Explore roofline model, across prefill and decode stages, with batch
 - Optimization Techniques to evaluate - Prefix Caching, Paged Attention, Continuous Batching, Chunked Prefill
-- Compare performance on different application workloads (Basic chatbot vs batched structured data extraction) and what settings work best for which.
 
 ## Benchmark Files
 
@@ -48,7 +50,7 @@ The second pass resolves cross-references. The PDF is written to `build/project_
 
 - **Open-loop benchmarks:** Send requests on a fixed schedule (for example, four requests every five seconds) regardless of whether earlier requests have finished. Vary the arrival rate and measure queueing, tail latency, and completed requests per second. Compare with the current closed-loop benchmark, which sends a new request only when a client slot frees up.
 - **Getting more detailed GPU stats using Nsight Systems:** Capture a timeline of CUDA kernels and memory transfers to see where GPU time goes during prefill and decode, beyond the current `nvidia-smi` samples.
-- **Test overload scenarios:** Hold client concurrency at 100 requests in flight and compare 6, 12, 24, and other server active-sequence limits (`--max-num-seqs`). Keep the workload fixed and compare queue depth and delay, tail latency, throughput, and failures.
+- **FP8 KV cache:** Repeat the 12-slot, 30-client postmortem burst with an FP8 cache instead of FP16. FP8 is expected to halve the cache payload per token. Keep the model, workload, and server settings fixed, and check actual cache capacity, preemptions, tail latency, throughput, and report quality.
 
 ## Sample vLLM container start command ( To be run in WSL ) 
 

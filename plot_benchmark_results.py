@@ -242,6 +242,38 @@ def plot_throughput(experiments, destination, *, value_formats=(",.0f", ".2f"), 
     save(fig, destination)
 
 
+def plot_latency_throughput(experiments, destination):
+    fig, (rate_ax, latency_ax) = make_figure(
+        "", [e.label for e in experiments], "", panels=2, subtitle="",
+        xlabel="Server slots / max client requests in flight",
+    )
+    fig.set_size_inches(10.5, 3.85)
+    fig.subplots_adjust(left=0.10, right=0.97, top=0.82, bottom=0.25, wspace=0.35)
+    for ax in (rate_ax, latency_ax):
+        ax.tick_params(labelsize=11)
+    rates = [[r.output_tokens / r.seconds for r in e.runs] for e in experiments]
+    combined = [sum(r.output_tokens for r in e.runs) / sum(r.seconds for r in e.runs)
+                for e in experiments]
+    draw_series(rate_ax, rates, "#0072B2", centers=combined)
+    annotate_values(rate_ax, combined, ",.0f")
+    rate_ax.set_ylim(0, max(combined) * 1.20)
+    rate_ax.set_ylabel("Aggregate output tokens/s", fontsize=11)
+
+    for label, attr, color, marker, style in (
+        ("First text", "ttft", "#00856B", "o", "-"),
+        ("Full reply", "end_to_end", "#B44900", "s", "--"),
+    ):
+        rows = [[getattr(r, attr)[0] / 1000 for r in e.runs] for e in experiments]
+        draw_series(latency_ax, rows, color, marker, style, label)
+    latency_ax.set_yscale("log")
+    latency_ax.set_ylim(0.04, 10)
+    latency_ax.set_yticks((0.05, 0.1, 0.5, 1, 5, 10))
+    latency_ax.yaxis.set_major_formatter(matplotlib.ticker.StrMethodFormatter("{x:g}"))
+    latency_ax.set_ylabel("Median client latency (s, log scale)", fontsize=11)
+    latency_ax.legend(loc="lower center", bbox_to_anchor=(0.5, 1), frameon=False, ncols=2)
+    save(fig, destination)
+
+
 def plot_kv_occupancy(experiments, destination, **figure_options):
     fig, (ax,) = make_figure(
         "KV-cache occupancy", [f"{e.label}\n{e.cache_slots:,} KV slots" for e in experiments],
@@ -281,8 +313,9 @@ def main():
         plot_percentiles(experiments, args.output_dir / filename, title, attribute, unit, scale, log)
     plot_server_itl(experiments, args.output_dir / "server_itl.png")
     plot_throughput(experiments, args.output_dir / "throughput.png")
+    plot_latency_throughput(experiments, args.output_dir / "latency_throughput.png")
     plot_kv_occupancy(experiments, args.output_dir / "kv_cache_occupancy.png")
-    print(f"Saved six PNGs from {sum(len(e.runs) for e in experiments)} runs to {args.output_dir}")
+    print(f"Saved seven PNGs from {sum(len(e.runs) for e in experiments)} runs to {args.output_dir}")
 
 
 if __name__ == "__main__":

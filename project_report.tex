@@ -136,7 +136,9 @@ at a time. It sampled up to three waiting; queue time explained about 99\%
 of mean \emph{server} time to first token. This was not an unoptimised
 runtime: vLLM already used compilation, CUDA graphs, FlashAttention 2,
 and a paged key--value (KV) cache. The cache stores attention keys and
-values for tokens already processed.
+values for tokens already processed. The measured 82.37 output tokens/s
+covers the full run; Section~\ref{sec:roofline} derives a separate
+batch-1 decode ceiling of about 96 tokens/s.
 
 \reportsection{Hardware Specifications}{sec:hardware}
 The laptop was sufficient for controlled experiments and avoided the need
@@ -199,9 +201,9 @@ decode work and cache pressure. \\
 \bottomrule
 \end{tabularx}}
 
-Postmortem generation replaced the proposed structured extraction
-benchmark. It is a structured \emph{writing} task, not field extraction;
-the runs measured serving performance, not factual or format correctness.
+The postmortem benchmark measured serving performance. It did not score
+the factual accuracy of generated reports or how closely they followed
+the requested format.
 
 \subsection*{Controls and measurement}
 Both clients streamed replies in seed-42 order at temperature zero with
@@ -221,13 +223,13 @@ inter-token latency (ITL). Server histogram percentiles are approximate.
 GPU utilisation and VRAM samples are device-wide; KV occupancy samples
 the fraction of the reserved cache in use.
 
-\textbf{Reporting:} rates divide totals by summed measured wall time.
-Client p50 is the median; p95 and p99 describe the slow tail. Headline
-percentiles are usually medians of three run-level percentiles, not pooled.
-With 32 requests, p95 is the second-slowest and p99 the slowest.
-Ranges show observed variability, not confidence intervals. We checked
-completions, token volumes, cap hits and cache counters. Without a latency
-target, we did not report goodput.
+\textbf{Reporting:} rates divide totals by summed wall time. Client p50
+is the median; p95 and p99 describe the tail. Headline percentiles typically
+take the median across runs, not pooled requests. With 32 requests, p95 is
+the second-slowest and p99 the slowest. Ranges show observed spread, not
+confidence intervals. We checked completions, token volumes, cap hits and
+cache counters. Goodput is successful requests per second meeting an
+end-to-end latency target; no target was set for the comparisons.
 \clearpage
 
 \reportsection{Performance Analysis}{sec:analysis}
@@ -300,6 +302,7 @@ blocks can be reclaimed, potentially requiring recomputation.
 \clearpage
 
 \subsection{Roofline: why prefill and decode scale differently}
+\label{sec:roofline}
 A roofline estimates the maximum rate at a given \emph{arithmetic
 intensity} \(I\), the number of floating-point operations (FLOP) per
 byte moved to or from device memory~\cite{roof}. The theoretical VRAM
@@ -420,9 +423,11 @@ clients & tokens/s & /s & p50 range & p95 & p50 range & p95 \\
 
 \begin{figure}[!ht]
 \centering
-\includegraphics[width=0.94\linewidth,trim=0 24bp 0 60bp,clip]{benchmark_plots/short_chats/batching_scaling/throughput.png}
-\caption{Whole-run scaling. Points combine three runs; whiskers show the
-per-run range. The first step holds client load fixed.}
+\includegraphics[width=0.94\linewidth]{benchmark_plots/short_chats/batching_scaling/latency_throughput.png}
+\caption{Short-chat scaling. Throughput combines three runs; latency points
+are medians of run-level p50s. Whiskers show observed ranges. Only the
+first step holds client load fixed.}
+\label{fig:short-chat-scaling}
 \end{figure}
 
 \textbf{At fixed load, the queue was the main win.} Output throughput grew
@@ -436,13 +441,12 @@ slightly different KV pools (3.16 vs.\ 3.09 GiB); neither was close to full.
 gave 2.63$\times$ the throughput rather than 3$\times$; 24/24 gained another
 59\% rather than doubling. At 24/24, active sequences averaged fewer than
 20, mean server ITL was about 15.4 ms, and peak cache occupancy was 25.5\%.
-At 96/96 throughput rose only 27\%, mean ITL reached about 42 ms, and
-the 15,872-token pool reached 99.6--100\% occupancy, with 13 preemptions
-per run. Across the three runs, p99 first text was 1.06--1.09 s, versus
-0.24--0.26 s at 24/24. With 96 clients and 100 requests this was nearly a single
-burst; neither this nor the under-10-second 24/24 runs establish
-sustained serving rates. The test does not isolate preemption cost from
-larger steps or the larger incoming burst.
+From 24/24 to 96/96, throughput rose 27\% but median completion climbed
+from 2.10 to 5.92 s (Figure~\ref{fig:short-chat-scaling}). Mean ITL
+reached about 42 ms, the KV pool filled, and each run recorded 13
+preemptions. First-text p99 rose from 0.24--0.26 s to 1.06--1.09 s.
+These short runs do not establish sustained capacity or isolate the cost
+of preemptions from larger scheduling steps or the larger burst.
 \clearpage
 
 \begingroup
@@ -792,6 +796,23 @@ Occupancy is not device-wide VRAM use.}
 \caption{The twelve-slot server recorded five to seven preemptions per
 run. These are events, not failed or distinct requests.}
 \end{figure}
+
+\paragraph{Why the KV pool filled before VRAM did.}
+At twelve slots, the 17,920-token pool reached 100\% while sampled
+device-wide VRAM peaked at 5,449 of 8,188 MiB (about 67\%). The
+twelve-slot startup log reports 4.12 GiB free after warmup and 0.07 GiB
+already committed to KV. vLLM kept 0.72 GiB for transient activations;
+the v0.34.0 sizing code also applies a CUDA safety margin of at least
+1 GiB~\cite{vllm-cache}. Using the rounded log values and the applicable
+1 GiB margin, the device-headroom calculation gives
+\(4.12+0.07-0.72-1.00\approx2.47\,\mathrm{GiB}\), consistent with the final
+2.46 GiB pool after sizing in whole blocks.
+
+\code{gpu\_memory\_utilization=1.0} sets an upper limit, not a usage target.
+Memory left free for temporary allocations and fragmentation is not
+available to the scheduler as KV blocks. This explains the two different
+percentages without establishing a sizing bug or accounting for every
+unused byte. We did not test whether a larger FP16 pool would stay stable.
 \endgroup
 
 \subsection{Which settings fit which workload?}
@@ -827,19 +848,21 @@ generation throughput. At larger batches, fitting growing replies in
 the cache mattered alongside amortising weight reads.
 
 \textbf{Limits.} Quantisation was an enabler, not an isolated speed or
-quality test. There was no non-paged or unchunked control, matched engine
-test, or scored extraction workload. Most chats were capped; all
+quality test. There was no non-paged or unchunked control or matched
+comparison between engines. Most chats were capped; all
 postmortems shared one handbook. Repetitions check local repeatability,
 not variation across days, traffic mixes, or hardware. Automatic cache
 allocation sometimes changed. Closed-loop bursts and small tail samples
 do not establish a sustainable arrival rate or a service target.
 
-\textbf{Next tests.} Send realistic requests at fixed arrival rates and
-measure goodput against latency targets. Alternate configurations, hold
-cache capacity fixed where possible, and test cold and mixed prefixes.
-Use Nsight Systems to identify kernels, then Nsight Compute for device
-memory traffic and achieved rates. For structured extraction, score
-field correctness and schema validity as well as throughput.
+\textbf{Next tests.} Use fixed arrival rates to measure goodput, and
+Nsight Systems and Compute to profile kernels and DRAM traffic. Repeat
+the 12-slot, 30-client burst with FP8 versus FP16 KV at matched settings
+and memory budget. FP8 halves the theoretical KV payload per token
+(144 to 72 KiB). Check actual capacity, preemptions, tail latency,
+throughput and report quality before concluding it helps. Alternate
+settings, control cache capacity where possible, and test cold and
+mixed prefixes.
 
 \appendix
 \reportsection{Reproduction and Evidence}{sec:repro}
@@ -938,5 +961,9 @@ rate is inferred from Appendix A's 165.2 TFLOP/s across 512 cores at 2.52 GHz.
 \href{https://www.notebookcheck.net/NVIDIA-GeForce-RTX-4060-Laptop-GPU-Benchmarks-and-Specs.675692.0.html}
 {\emph{NVIDIA GeForce RTX 4060 Laptop GPU Benchmarks and Specs}}.
 Memory data rate and theoretical bandwidth.
+\bibitem{vllm-cache} vLLM contributors.
+\href{https://github.com/vllm-project/vllm/blob/v0.34.0/vllm/v1/worker/extensible_kv_cache.py}
+{\emph{Extensible KV-cache sizing code}}, v0.34.0.
+See \code{measure\_kv\_cache\_bytes} for the margin and activation allowance.
 \end{thebibliography}
 \end{document}
