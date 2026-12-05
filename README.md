@@ -3,6 +3,28 @@
 ## Objective
 Deploy and optimise an open-source LLM using batching, quantisation and efficient memory management. Evaluate inference latency, throughput and concurrent-user performance.
 
+## Build the Project Report
+
+The final report is maintained in [project_report.tex](project_report.tex). See the [work report](work_report.md) for experiment notes and results.
+
+On Windows, install MiKTeX if needed:
+
+```powershell
+winget install --id MiKTeX.MiKTeX --exact
+```
+
+Open a new PowerShell window after installing MiKTeX. From the repository root, if `benchmark_plots/postmortem/overload_30_clients/` is missing, regenerate those plots from the archived runs with `uv run --locked plot_postmortem_results.py --suite overload`.
+
+Build the PDF from the repository root:
+
+```powershell
+New-Item -ItemType Directory -Force build | Out-Null
+pdflatex --enable-installer -interaction=nonstopmode -halt-on-error -output-directory=build project_report.tex
+pdflatex --enable-installer -interaction=nonstopmode -halt-on-error -output-directory=build project_report.tex
+```
+
+The second pass resolves cross-references. The PDF is written to `build/project_report.pdf`. Neither plotting nor building the report reruns any benchmarks.
+
 ## Plan
 
 - Choose Hardware - Personal Windows Laptop with NVIDIA RTX 4060 GPU with 8 GB VRAM or Cloud
